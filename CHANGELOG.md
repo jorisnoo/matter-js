@@ -1,3 +1,9 @@
+## [1.0.3] - 2026-12-14
+
+### Fixed
+
+- Release mouse and touch handlers when rebinding a mouse to a different element. Pointer coordinates now follow the new canvas scale, including fractional pixel ratios.
+
 ## [1.0.2] - 2026-11-19
 
 ### Fixed

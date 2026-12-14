@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import Matter, { Bodies, Body, Common, Constraint } from '../src/module/index.js';
 
 test('module export condition resolves the source classes and assembled namespace', () => {
@@ -94,4 +94,43 @@ test('constraints preserve plugin options and have independent defaults', () => 
     const plugin = { spring: true };
     expect(Constraint.create({ ...points, plugin }).plugin).toBe(plugin);
     expect(Constraint.create(points).plugin).not.toBe(Constraint.create(points).plugin);
+});
+
+test('rebinding a mouse releases its old target and adopts the new pixel ratio', () => {
+    const first = Object.assign(new EventTarget(), { getAttribute: () => '1' });
+    const second = Object.assign(new EventTarget(), { getAttribute: () => '2' });
+    const mouse = Matter.Mouse.create(first);
+    first.dispatchEvent(new Event('wheel'));
+    mouse.button = 0;
+    Matter.Mouse.setElement(mouse, second);
+    expect(mouse.pixelRatio).toBe(2);
+    expect(mouse.button).toBe(-1);
+    const wheel = new Event('wheel', { cancelable: true });
+    first.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+    expect(mouse.sourceEvents.mousewheel).toBeNull();
+    second.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(mouse.sourceEvents.mousewheel).toBe(wheel);
+});
+
+test('fractional scaling preserves pointer coordinates on creation and rebinding', () => {
+    vi.stubGlobal('document', { documentElement: {} });
+    vi.stubGlobal('window', { pageXOffset: 0, pageYOffset: 0 });
+    const canvas = ratio => Object.assign(new EventTarget(), {
+        getAttribute: () => String(ratio),
+        getBoundingClientRect: () => ({ left: 0, top: 0 }),
+        clientWidth: 400, clientHeight: 400,
+        width: 400 * ratio, height: 400 * ratio
+    });
+    try {
+        const mouse = Matter.Mouse.create(canvas(1.25));
+        mouse.mousemove({ pageX: 200, pageY: 100 });
+        expect(mouse.position).toEqual({ x: 200, y: 100 });
+        Matter.Mouse.setElement(mouse, canvas(1.5));
+        mouse.mousemove({ pageX: 100, pageY: 200 });
+        expect(mouse.position).toEqual({ x: 100, y: 200 });
+    } finally {
+        vi.unstubAllGlobals();
+    }
 });

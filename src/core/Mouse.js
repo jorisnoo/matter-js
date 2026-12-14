@@ -17,7 +17,7 @@ class Mouse {
             Common.log('Mouse.create: element was undefined, defaulting to document.body', 'warn');
         }
 
-        this.element = element || document.body;
+        this.element = null;
         this.absolute = { x: 0, y: 0 };
         this.position = { x: 0, y: 0 };
         this.mousedownPosition = { x: 0, y: 0 };
@@ -26,7 +26,6 @@ class Mouse {
         this.scale = { x: 1, y: 1 };
         this.wheelDelta = 0;
         this.button = -1;
-        this.pixelRatio = parseInt(this.element.getAttribute('data-pixel-ratio'), 10) || 1;
 
         this.sourceEvents = {
             mousemove: null,
@@ -97,7 +96,7 @@ class Mouse {
             mouse.sourceEvents.mousewheel = event;
         };
 
-        Mouse.setElement(this, this.element);
+        Mouse.setElement(this, element || document.body);
     }
 
     /**
@@ -117,7 +116,22 @@ class Mouse {
      * @param {HTMLElement} element
      */
     static setElement(mouse, element) {
+        const previous = mouse.element;
+        if (previous && previous !== element) {
+            previous.removeEventListener('mousemove', mouse.mousemove);
+            previous.removeEventListener('mousedown', mouse.mousedown);
+            previous.removeEventListener('mouseup', mouse.mouseup);
+            previous.removeEventListener('wheel', mouse.mousewheel);
+            previous.removeEventListener('touchmove', mouse.mousemove);
+            previous.removeEventListener('touchstart', mouse.mousedown);
+            previous.removeEventListener('touchend', mouse.mouseup);
+            Mouse.clearSourceEvents(mouse);
+            mouse.button = -1;
+        }
+
         mouse.element = element;
+        const pixelRatio = Number(element.getAttribute('data-pixel-ratio'));
+        mouse.pixelRatio = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
 
         element.addEventListener('mousemove', mouse.mousemove, { passive: true });
         element.addEventListener('mousedown', mouse.mousedown, { passive: true });

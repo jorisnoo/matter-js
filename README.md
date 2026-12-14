@@ -119,7 +119,7 @@ See how others are using matter.js physics
 Install the tagged fork rather than the upstream npm package:
 
 ```sh
-npm install github:jorisnoo/matter-js#1.0.2
+npm install github:jorisnoo/matter-js#1.0.3
 ```
 
 ```js
