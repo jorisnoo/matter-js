@@ -2238,7 +2238,6 @@ var Body = class Body {
 	*/
 	static scale(body, scaleX, scaleY, point) {
 		let totalArea = 0;
-		let totalInertia = 0;
 		point = point || body.position;
 		for (let i = 0; i < body.parts.length; i++) {
 			const part = body.parts[i];
@@ -2246,6 +2245,8 @@ var Body = class Body {
 			part.axes = Axes.fromVertices(part.vertices);
 			part.area = Vertices.area(part.vertices);
 			Body.setMass(part, body.density * part.area);
+			part.position.x = point.x + (part.position.x - point.x) * scaleX;
+			part.position.y = point.y + (part.position.y - point.y) * scaleY;
 			Vertices.translate(part.vertices, {
 				x: -part.position.x,
 				y: -part.position.y
@@ -2255,19 +2256,14 @@ var Body = class Body {
 				x: part.position.x,
 				y: part.position.y
 			});
-			if (i > 0) {
-				totalArea += part.area;
-				totalInertia += part.inertia;
-			}
-			part.position.x = point.x + (part.position.x - point.x) * scaleX;
-			part.position.y = point.y + (part.position.y - point.y) * scaleY;
+			if (i > 0) totalArea += part.area;
 			Bounds.update(part.bounds, part.vertices, body.velocity);
 		}
 		if (body.parts.length > 1) {
 			body.area = totalArea;
 			if (!body.isStatic) {
 				Body.setMass(body, body.density * totalArea);
-				Body.setInertia(body, totalInertia);
+				Body.setInertia(body, Body._totalProperties(body).inertia);
 			}
 		}
 		if (body.circleRadius) {
@@ -4434,6 +4430,10 @@ var Engine = class Engine {
 		this.broadphase = this.detector;
 		this.metrics = {};
 		this.world.gravity = this.gravity;
+		if (options.world) {
+			Composite.setModified(this.world, true, false, true);
+			Engine._advanceNextId(this.world);
+		}
 	}
 	/**
 	* Creates a new engine. The options parameter is an object that specifies any properties you wish to override the defaults.
@@ -4529,13 +4529,17 @@ var Engine = class Engine {
 		if (engineB.world) {
 			engineA.world = engineB.world;
 			engineA.world.gravity = engineA.gravity;
-			Composite.setModified(engineA.world, true);
+			Composite.setModified(engineA.world, true, false, true);
 			Engine.clear(engineA);
 			const bodies = Composite.allBodies(engineA.world);
 			for (let i = 0; i < bodies.length; i++) {
 				const body = bodies[i];
 				Sleeping.set(body, false);
 				body.id = Common.nextId();
+				for (let j = 0; j < body.parts.length; j++) {
+					const part = body.parts[j];
+					if (part !== body) part.id = Common.nextId();
+				}
 			}
 		}
 	}
@@ -4547,6 +4551,30 @@ var Engine = class Engine {
 	static clear(engine) {
 		Pairs.clear(engine.pairs);
 		Detector.clear(engine.detector);
+	}
+	/**
+	* Advances `Common._nextId` past ids already present in `world`, including compound parts.
+	* @method _advanceNextId
+	* @private
+	* @param {composite} world
+	*/
+	static _advanceNextId(world) {
+		let maxId = Common._nextId - 1;
+		const record = (id) => {
+			if (Number.isInteger(id) && id > maxId) maxId = id;
+		};
+		record(world.id);
+		const composites = Composite.allComposites(world);
+		for (let i = 0; i < composites.length; i++) record(composites[i].id);
+		const constraints = Composite.allConstraints(world);
+		for (let i = 0; i < constraints.length; i++) record(constraints[i].id);
+		const bodies = Composite.allBodies(world);
+		for (let i = 0; i < bodies.length; i++) {
+			const body = bodies[i];
+			record(body.id);
+			if (body.parts) for (let j = 0; j < body.parts.length; j++) record(body.parts[j].id);
+		}
+		if (maxId >= Common._nextId) Common._nextId = maxId + 1;
 	}
 	/**
 	* Zeroes the `body.force` and `body.torque` force buffers.
@@ -4616,6 +4644,7 @@ var Engine = class Engine {
 *
 * @class Mouse
 */
+var _releaseListeners = /* @__PURE__ */ new WeakMap();
 var Mouse = class Mouse {
 	/**
 	* Creates a mouse input.
@@ -4661,7 +4690,11 @@ var Mouse = class Mouse {
 			const position = Mouse._getRelativeMousePosition(event, mouse.element, mouse.pixelRatio);
 			if (event.changedTouches) {
 				mouse.button = 0;
-				event.preventDefault();
+				if (event.cancelable !== false) event.preventDefault();
+				Mouse._watchRelease(mouse);
+			} else if (mouse.button !== -1 && event.isTrusted && event.buttons === 0) {
+				mouse.button = -1;
+				Mouse._unwatchRelease(mouse);
 			}
 			mouse.absolute.x = position.x;
 			mouse.absolute.y = position.y;
@@ -4673,8 +4706,9 @@ var Mouse = class Mouse {
 			const position = Mouse._getRelativeMousePosition(event, mouse.element, mouse.pixelRatio);
 			if (event.changedTouches) {
 				mouse.button = 0;
-				event.preventDefault();
+				if (event.cancelable !== false) event.preventDefault();
 			} else mouse.button = event.button;
+			Mouse._watchRelease(mouse);
 			mouse.absolute.x = position.x;
 			mouse.absolute.y = position.y;
 			mouse.position.x = mouse.absolute.x * mouse.scale.x + mouse.offset.x;
@@ -4684,15 +4718,19 @@ var Mouse = class Mouse {
 			mouse.sourceEvents.mousedown = event;
 		};
 		this.mouseup = function(event) {
-			const position = Mouse._getRelativeMousePosition(event, mouse.element, mouse.pixelRatio);
-			if (event.changedTouches) event.preventDefault();
+			const touches = event.changedTouches;
+			if (touches && event.cancelable !== false) event.preventDefault();
 			mouse.button = -1;
-			mouse.absolute.x = position.x;
-			mouse.absolute.y = position.y;
-			mouse.position.x = mouse.absolute.x * mouse.scale.x + mouse.offset.x;
-			mouse.position.y = mouse.absolute.y * mouse.scale.y + mouse.offset.y;
-			mouse.mouseupPosition.x = mouse.position.x;
-			mouse.mouseupPosition.y = mouse.position.y;
+			Mouse._unwatchRelease(mouse);
+			if (touches ? touches.length > 0 : typeof event.pageX === "number" && typeof event.pageY === "number") {
+				const position = Mouse._getRelativeMousePosition(event, mouse.element, mouse.pixelRatio);
+				mouse.absolute.x = position.x;
+				mouse.absolute.y = position.y;
+				mouse.position.x = mouse.absolute.x * mouse.scale.x + mouse.offset.x;
+				mouse.position.y = mouse.absolute.y * mouse.scale.y + mouse.offset.y;
+				mouse.mouseupPosition.x = mouse.position.x;
+				mouse.mouseupPosition.y = mouse.position.y;
+			}
 			mouse.sourceEvents.mouseup = event;
 		};
 		this.mousewheel = function(event) {
@@ -4727,6 +4765,8 @@ var Mouse = class Mouse {
 			previous.removeEventListener("touchmove", mouse.mousemove);
 			previous.removeEventListener("touchstart", mouse.mousedown);
 			previous.removeEventListener("touchend", mouse.mouseup);
+			previous.removeEventListener("touchcancel", mouse.mouseup);
+			Mouse._unwatchRelease(mouse);
 			Mouse.clearSourceEvents(mouse);
 			mouse.button = -1;
 		}
@@ -4740,6 +4780,50 @@ var Mouse = class Mouse {
 		element.addEventListener("touchmove", mouse.mousemove, { passive: false });
 		element.addEventListener("touchstart", mouse.mousedown, { passive: false });
 		element.addEventListener("touchend", mouse.mouseup, { passive: false });
+		element.addEventListener("touchcancel", mouse.mouseup, { passive: false });
+	}
+	/**
+	* Listens on the element's window for a release or blur that the element itself would miss.
+	* @method _watchRelease
+	* @private
+	* @param {mouse} mouse
+	*/
+	static _watchRelease(mouse) {
+		const element = mouse.element;
+		const target = element.ownerDocument && element.ownerDocument.defaultView || (typeof window !== "undefined" ? window : null);
+		const current = _releaseListeners.get(mouse);
+		if (current && current.target === target) return;
+		Mouse._unwatchRelease(mouse);
+		if (!target || typeof target.addEventListener !== "function") return;
+		const mouseup = function(event) {
+			Mouse._unwatchRelease(mouse);
+			if (mouse.button !== -1) mouse.mouseup(event);
+		};
+		const blur = function() {
+			Mouse._unwatchRelease(mouse);
+			mouse.button = -1;
+		};
+		target.addEventListener("mouseup", mouseup, { passive: true });
+		target.addEventListener("blur", blur);
+		_releaseListeners.set(mouse, {
+			target,
+			mouseup,
+			blur
+		});
+	}
+	/**
+	* Removes the window listeners added by `Mouse._watchRelease`, if any.
+	* @method _unwatchRelease
+	* @private
+	* @param {mouse} mouse
+	*/
+	static _unwatchRelease(mouse) {
+		const current = _releaseListeners.get(mouse);
+		if (current) {
+			current.target.removeEventListener("mouseup", current.mouseup);
+			current.target.removeEventListener("blur", current.blur);
+			_releaseListeners.delete(mouse);
+		}
 	}
 	/**
 	* Clears all captured source events.

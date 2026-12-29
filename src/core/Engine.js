@@ -64,6 +64,12 @@ class Engine {
         this.metrics = {};
 
         this.world.gravity = this.gravity;
+
+        if (options.world) {
+            // Even a previously stepped or restored world needs a fresh detector body list.
+            Composite.setModified(this.world, true, false, true);
+            Engine._advanceNextId(this.world);
+        }
     }
 
     /**
@@ -237,7 +243,7 @@ class Engine {
             engineA.world = engineB.world;
             engineA.world.gravity = engineA.gravity;
             // Even a previously up-to-date saved world needs a new detector body list.
-            Composite.setModified(engineA.world, true);
+            Composite.setModified(engineA.world, true, false, true);
 
             Engine.clear(engineA);
 
@@ -247,6 +253,13 @@ class Engine {
                 const body = bodies[i];
                 Sleeping.set(body, false);
                 body.id = Common.nextId();
+
+                for (let j = 0; j < body.parts.length; j++) {
+                    const part = body.parts[j];
+                    if (part !== body) {
+                        part.id = Common.nextId();
+                    }
+                }
             }
         }
     }
@@ -259,6 +272,49 @@ class Engine {
     static clear(engine) {
         Pairs.clear(engine.pairs);
         Detector.clear(engine.detector);
+    }
+
+    /**
+     * Advances `Common._nextId` past ids already present in `world`, including compound parts.
+     * @method _advanceNextId
+     * @private
+     * @param {composite} world
+     */
+    static _advanceNextId(world) {
+        let maxId = Common._nextId - 1;
+        const record = (id) => {
+            if (Number.isInteger(id) && id > maxId) {
+                maxId = id;
+            }
+        };
+
+        record(world.id);
+
+        const composites = Composite.allComposites(world);
+        for (let i = 0; i < composites.length; i++) {
+            record(composites[i].id);
+        }
+
+        const constraints = Composite.allConstraints(world);
+        for (let i = 0; i < constraints.length; i++) {
+            record(constraints[i].id);
+        }
+
+        const bodies = Composite.allBodies(world);
+        for (let i = 0; i < bodies.length; i++) {
+            const body = bodies[i];
+            record(body.id);
+
+            if (body.parts) {
+                for (let j = 0; j < body.parts.length; j++) {
+                    record(body.parts[j].id);
+                }
+            }
+        }
+
+        if (maxId >= Common._nextId) {
+            Common._nextId = maxId + 1;
+        }
     }
 
     /**
