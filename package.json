@@ -19,7 +19,7 @@
   "types": "types/matter-js.d.ts",
   "sideEffects": false,
   "engines": {
-    "node": ">=18"
+    "node": "^26.0.0"
   },
   "repository": {
     "type": "git",
