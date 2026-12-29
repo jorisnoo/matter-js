@@ -1,3 +1,9 @@
+## [1.1.1] - 2026-12-29
+
+### Fixed
+
+- Projects on older Node.js versions can install the package again without a warning or, with strict engine checks, an error. `engines` allows Node.js 18 or later, as before 1.1.0. Only developing the package itself needs Node.js 26.
+
 ## [1.1.0] - 2026-12-29
 
 ### Breaking

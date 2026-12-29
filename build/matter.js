@@ -1,4 +1,4 @@
-/*! matter-js 1.1.0 by @liabru
+/*! matter-js 1.1.1 by @liabru
  * http://brm.io/matter-js/
  * License MIT
  *
@@ -672,7 +672,7 @@ var Matter = class Matter {
 	* @readOnly
 	* @type {String}
 	*/
-	static version = "1.1.0";
+	static version = "1.1.1";
 	/**
 	* A list of plugin dependencies to be installed. These are normally set and installed through `Matter.use`.
 	* Alternatively you may set `Matter.uses` manually and install them by calling `Plugin.use(Matter)`.
