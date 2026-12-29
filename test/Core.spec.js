@@ -320,3 +320,57 @@ test('Engine.create({ world }) detects collisions for an already-stepped or rest
         Common._nextId = Math.max(Common._nextId, savedNextId);
     }
 });
+
+test('Engine.merge assigns fresh ids to compound body parts so new bodies do not collide on ids', () => {
+    const serializer = new Resurrect({
+        prefix: '$',
+        cleanup: true,
+        resolver: new Resurrect.NamespaceResolver(Matter)
+    });
+
+    const savedNextId = Common._nextId;
+    try {
+        Common._nextId = 0;
+        const source = Engine.create();
+        const floor = Bodies.rectangle(400, 600, 1200, 60, { isStatic: true });
+        const compounds = [0, 1, 2].map((i) => Body.create({
+            parts: [
+                Bodies.rectangle(150 + i * 120, 500, 30, 30),
+                Bodies.rectangle(180 + i * 120, 500, 30, 30)
+            ]
+        }));
+        Composite.add(source.world, [floor, ...compounds]);
+        for (let i = 0; i < 60; i++) {
+            Engine.update(source, 1000 / 60);
+        }
+
+        const snapshot = serializer.stringify(source.world);
+
+        // Simulate a fresh page/process where Common._nextId starts back at 0
+        Common._nextId = 0;
+        const restoredWorld = serializer.resurrect(snapshot);
+        const resumed = Engine.create();
+        Engine.merge(resumed, { world: restoredWorld });
+        Engine.update(resumed, 1000 / 60);
+
+        const boxes = Array.from({ length: 8 }, (_, i) =>
+            Bodies.rectangle(520 + i * 40, 450, 30, 30)
+        );
+        Composite.add(resumed.world, boxes);
+
+        const allIds = Composite.allBodies(resumed.world).flatMap((body) =>
+            body.parts.length > 1 ? body.parts.map((part) => part.id) : [body.id]
+        );
+        expect(new Set(allIds).size).toBe(allIds.length);
+
+        for (let i = 0; i < 400; i++) {
+            Engine.update(resumed, 1000 / 60);
+        }
+
+        for (const box of boxes) {
+            expect(box.position.y).toBeCloseTo(555, 0);
+        }
+    } finally {
+        Common._nextId = Math.max(Common._nextId, savedNextId);
+    }
+});

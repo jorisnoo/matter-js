@@ -243,7 +243,7 @@ class Engine {
             engineA.world = engineB.world;
             engineA.world.gravity = engineA.gravity;
             // Even a previously up-to-date saved world needs a new detector body list.
-            Composite.setModified(engineA.world, true);
+            Composite.setModified(engineA.world, true, false, true);
 
             Engine.clear(engineA);
 
@@ -253,6 +253,13 @@ class Engine {
                 const body = bodies[i];
                 Sleeping.set(body, false);
                 body.id = Common.nextId();
+
+                for (let j = 0; j < body.parts.length; j++) {
+                    const part = body.parts[j];
+                    if (part !== body) {
+                        part.id = Common.nextId();
+                    }
+                }
             }
         }
     }
