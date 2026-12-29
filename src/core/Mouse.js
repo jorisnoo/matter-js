@@ -6,6 +6,8 @@
 
 import Common from './Common.js';
 
+const _windowListeners = new WeakMap();
+
 class Mouse {
 
     /**
@@ -42,7 +44,11 @@ class Mouse {
 
             if (touches) {
                 mouse.button = 0;
-                event.preventDefault();
+                if (event.cancelable !== false) {
+                    event.preventDefault();
+                }
+            } else if (mouse.button !== -1 && event.isTrusted && event.buttons === 0) {
+                mouse.button = -1;
             }
 
             mouse.absolute.x = position.x;
@@ -58,7 +64,9 @@ class Mouse {
 
             if (touches) {
                 mouse.button = 0;
-                event.preventDefault();
+                if (event.cancelable !== false) {
+                    event.preventDefault();
+                }
             } else {
                 mouse.button = event.button;
             }
@@ -73,20 +81,28 @@ class Mouse {
         };
 
         this.mouseup = function(event) {
-            const position = Mouse._getRelativeMousePosition(event, mouse.element, mouse.pixelRatio),
-                touches = event.changedTouches;
+            const touches = event.changedTouches;
 
-            if (touches) {
+            if (touches && event.cancelable !== false) {
                 event.preventDefault();
             }
 
             mouse.button = -1;
-            mouse.absolute.x = position.x;
-            mouse.absolute.y = position.y;
-            mouse.position.x = mouse.absolute.x * mouse.scale.x + mouse.offset.x;
-            mouse.position.y = mouse.absolute.y * mouse.scale.y + mouse.offset.y;
-            mouse.mouseupPosition.x = mouse.position.x;
-            mouse.mouseupPosition.y = mouse.position.y;
+
+            const hasPosition = touches
+                ? touches.length > 0
+                : typeof event.pageX === 'number' && typeof event.pageY === 'number';
+
+            if (hasPosition) {
+                const position = Mouse._getRelativeMousePosition(event, mouse.element, mouse.pixelRatio);
+                mouse.absolute.x = position.x;
+                mouse.absolute.y = position.y;
+                mouse.position.x = mouse.absolute.x * mouse.scale.x + mouse.offset.x;
+                mouse.position.y = mouse.absolute.y * mouse.scale.y + mouse.offset.y;
+                mouse.mouseupPosition.x = mouse.position.x;
+                mouse.mouseupPosition.y = mouse.position.y;
+            }
+
             mouse.sourceEvents.mouseup = event;
         };
 
@@ -117,6 +133,7 @@ class Mouse {
      */
     static setElement(mouse, element) {
         const previous = mouse.element;
+        const previousWindowState = _windowListeners.get(mouse);
         if (previous && previous !== element) {
             previous.removeEventListener('mousemove', mouse.mousemove);
             previous.removeEventListener('mousedown', mouse.mousedown);
@@ -125,6 +142,12 @@ class Mouse {
             previous.removeEventListener('touchmove', mouse.mousemove);
             previous.removeEventListener('touchstart', mouse.mousedown);
             previous.removeEventListener('touchend', mouse.mouseup);
+            previous.removeEventListener('touchcancel', mouse.mouseup);
+            if (previousWindowState && previousWindowState.target
+                && typeof previousWindowState.target.removeEventListener === 'function') {
+                previousWindowState.target.removeEventListener('mouseup', previousWindowState.mouseup);
+                previousWindowState.target.removeEventListener('blur', previousWindowState.blur);
+            }
             Mouse.clearSourceEvents(mouse);
             mouse.button = -1;
         }
@@ -142,6 +165,42 @@ class Mouse {
         element.addEventListener('touchmove', mouse.mousemove, { passive: false });
         element.addEventListener('touchstart', mouse.mousedown, { passive: false });
         element.addEventListener('touchend', mouse.mouseup, { passive: false });
+        element.addEventListener('touchcancel', mouse.mouseup, { passive: false });
+
+        const targetWindow = (element.ownerDocument && element.ownerDocument.defaultView)
+            || (typeof window !== 'undefined' ? window : null);
+
+        const windowState = previousWindowState || {
+            target: null,
+            mouseup: function(event) {
+                if (mouse.button !== -1) {
+                    mouse.mouseup(event);
+                }
+            },
+            blur: function() {
+                if (mouse.button !== -1) {
+                    mouse.button = -1;
+                }
+            }
+        };
+
+        if (previousWindowState && previousWindowState.target && previousWindowState.target !== targetWindow
+            && typeof previousWindowState.target.removeEventListener === 'function') {
+            previousWindowState.target.removeEventListener('mouseup', windowState.mouseup);
+            previousWindowState.target.removeEventListener('blur', windowState.blur);
+        }
+
+        if (targetWindow && typeof targetWindow.addEventListener === 'function') {
+            if (targetWindow !== element) {
+                targetWindow.addEventListener('mouseup', windowState.mouseup, { passive: true });
+            }
+            targetWindow.addEventListener('blur', windowState.blur);
+            windowState.target = targetWindow;
+        } else {
+            windowState.target = null;
+        }
+
+        _windowListeners.set(mouse, windowState);
     }
 
     /**

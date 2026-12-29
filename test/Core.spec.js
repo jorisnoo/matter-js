@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test, vi } from 'vitest';
-import Matter, { Bodies, Body, Common, Constraint } from '../src/module/index.js';
+import Matter, { Bodies, Body, Common, Composite, Constraint, Engine, Events, Mouse, MouseConstraint } from '../src/module/index.js';
 
 test('module export condition resolves the source classes and assembled namespace', () => {
     execFileSync(process.execPath, ['--conditions=module', '--input-type=module', '-e', `
@@ -130,6 +130,127 @@ test('fractional scaling preserves pointer coordinates on creation and rebinding
         Matter.Mouse.setElement(mouse, canvas(1.5));
         mouse.mousemove({ pageX: 100, pageY: 200 });
         expect(mouse.position).toEqual({ x: 100, y: 200 });
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
+
+test('dragging ends when released outside the element, on window blur, on touchcancel, or on missed release', () => {
+    const win = Object.assign(new EventTarget(), { pageXOffset: 0, pageYOffset: 0 });
+    vi.stubGlobal('document', { documentElement: {} });
+    vi.stubGlobal('window', win);
+
+    const makeCanvas = (ownerWindow) => Object.assign(new EventTarget(), {
+        ownerDocument: { defaultView: ownerWindow },
+        getAttribute: () => '1',
+        getBoundingClientRect: () => ({ left: 0, top: 0 }),
+        clientWidth: 600, clientHeight: 400,
+        width: 600, height: 400
+    });
+
+    const pointerEvent = (type, { cancelable = true, ...props } = {}) => Object.assign(new Event(type, { cancelable }), props);
+
+    try {
+        const canvas = makeCanvas(win);
+        const engine = Engine.create();
+        const box = Bodies.rectangle(200, 150, 60, 60);
+        Composite.add(engine.world, box);
+
+        const mouse = Mouse.create(canvas);
+        const mouseConstraint = MouseConstraint.create(engine, { mouse });
+        Composite.add(engine.world, mouseConstraint);
+
+        const events = [];
+        Events.on(mouseConstraint, 'startdrag', () => events.push('startdrag'));
+        Events.on(mouseConstraint, 'enddrag', () => events.push('enddrag'));
+        Events.on(mouseConstraint, 'mouseup', () => events.push('mouseup'));
+
+        // Unrelated mouseup outside the canvas while idle must not fire mouseup or overwrite position
+        win.dispatchEvent(pointerEvent('mouseup', { pageX: 50, pageY: 50 }));
+        Engine.update(engine, 1000 / 60);
+        expect(events).toEqual([]);
+        expect(mouse.position).toEqual({ x: 0, y: 0 });
+
+        // 1. Press on box, drag, release outside the canvas (window receives mouseup)
+        canvas.dispatchEvent(pointerEvent('mousedown', { button: 0, pageX: box.position.x, pageY: box.position.y }));
+        Engine.update(engine, 1000 / 60);
+        expect(mouseConstraint.body).toBe(box);
+        expect(events).toEqual(['startdrag']);
+
+        win.dispatchEvent(pointerEvent('mouseup', { button: 0, pageX: 700, pageY: 120 }));
+        Engine.update(engine, 1000 / 60);
+        expect(mouse.button).toBe(-1);
+        expect(mouseConstraint.body).toBeNull();
+        expect(events).toEqual(['startdrag', 'enddrag', 'mouseup']);
+
+        // Moving back over the canvas with no button held does not re-grab the box
+        canvas.dispatchEvent(pointerEvent('mousemove', { pageX: 150, pageY: 120 }));
+        const yAfterRelease = box.position.y;
+        for (let i = 0; i < 20; i++) Engine.update(engine, 1000 / 60);
+        expect(box.position.y).toBeGreaterThan(yAfterRelease + 10);
+
+        // 2. Touch drag cancelled via non-cancelable touchcancel (with and without changedTouches)
+        Body.setPosition(box, { x: 200, y: 150 });
+        Body.setVelocity(box, { x: 0, y: 0 });
+        events.length = 0;
+        canvas.dispatchEvent(pointerEvent('touchstart', { changedTouches: [{ pageX: 200, pageY: 150 }] }));
+        Engine.update(engine, 1000 / 60);
+        expect(mouseConstraint.body).toBe(box);
+
+        canvas.dispatchEvent(pointerEvent('touchcancel', { cancelable: false, changedTouches: [] }));
+        Engine.update(engine, 1000 / 60);
+        expect(mouse.button).toBe(-1);
+        expect(mouseConstraint.body).toBeNull();
+        expect(Number.isFinite(mouse.position.x) && Number.isFinite(mouse.position.y)).toBe(true);
+        expect(events).toEqual(['startdrag', 'enddrag', 'mouseup']);
+
+        // 3. Window blur ends drag without corrupting mouse.position
+        Body.setPosition(box, { x: 200, y: 150 });
+        Body.setVelocity(box, { x: 0, y: 0 });
+        events.length = 0;
+        canvas.dispatchEvent(pointerEvent('mousedown', { button: 0, pageX: 200, pageY: 150 }));
+        Engine.update(engine, 1000 / 60);
+        expect(mouseConstraint.body).toBe(box);
+
+        win.dispatchEvent(new Event('blur'));
+        Engine.update(engine, 1000 / 60);
+        expect(mouse.button).toBe(-1);
+        expect(mouseConstraint.body).toBeNull();
+        expect(mouse.position).toEqual({ x: 200, y: 150 });
+        expect(events).toEqual(['startdrag', 'enddrag']);
+
+        // 4. Missed release recovered when trusted mousemove reports buttons === 0
+        Body.setPosition(box, { x: 200, y: 150 });
+        Body.setVelocity(box, { x: 0, y: 0 });
+        events.length = 0;
+        canvas.dispatchEvent(pointerEvent('mousedown', { button: 0, pageX: 200, pageY: 150 }));
+        Engine.update(engine, 1000 / 60);
+        expect(mouseConstraint.body).toBe(box);
+
+        // Synthetic mousemove without isTrusted does not unexpectedly cancel a synthetic drag
+        mouse.mousemove({ pageX: 210, pageY: 150, buttons: 0, isTrusted: false });
+        expect(mouse.button).toBe(0);
+
+        // Trusted mousemove with no buttons pressed clears the stuck button
+        mouse.mousemove({ pageX: 150, pageY: 120, buttons: 0, isTrusted: true });
+        Engine.update(engine, 1000 / 60);
+        expect(mouse.button).toBe(-1);
+        expect(mouseConstraint.body).toBeNull();
+        expect(events).toEqual(['startdrag', 'enddrag']);
+
+        // 5. Rebinding removes touchcancel on the old element and mouseup/blur on the old window
+        const otherWin = Object.assign(new EventTarget(), { pageXOffset: 0, pageYOffset: 0 });
+        const secondCanvas = makeCanvas(otherWin);
+        Mouse.setElement(mouse, secondCanvas);
+
+        mouse.button = 0;
+        canvas.dispatchEvent(pointerEvent('touchcancel', { changedTouches: [{ pageX: 10, pageY: 10 }] }));
+        win.dispatchEvent(pointerEvent('mouseup', { button: 0, pageX: 10, pageY: 10 }));
+        win.dispatchEvent(new Event('blur'));
+        expect(mouse.button).toBe(0);
+
+        otherWin.dispatchEvent(pointerEvent('mouseup', { button: 0, pageX: 10, pageY: 10 }));
+        expect(mouse.button).toBe(-1);
     } finally {
         vi.unstubAllGlobals();
     }
