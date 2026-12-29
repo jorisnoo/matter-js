@@ -601,7 +601,16 @@ export class Events {
     static on(object: Render, eventNames: keyof RenderEventMap, callback: (event: RenderEvent) => void): (event: RenderEvent) => void;
     static on(object: unknown, eventNames: string, callback: (event: unknown) => void): (event: unknown) => void;
 
-    static off(object: unknown, eventNames?: string, callback?: (event: unknown) => void): void;
+    static off(object: Engine, eventNames: 'beforeUpdate' | 'beforeSolve' | 'afterUpdate', callback?: (event: EngineTimingEvent) => void): void;
+    static off(object: Engine, eventNames: 'collisionStart' | 'collisionActive' | 'collisionEnd', callback?: (event: EngineCollisionEvent) => void): void;
+    static off(object: Runner, eventNames: 'beforeTick' | 'tick' | 'afterTick' | 'beforeUpdate' | 'afterUpdate', callback?: (event: RunnerEvent) => void): void;
+    static off(object: Composite, eventNames: 'beforeAdd' | 'afterAdd' | 'beforeRemove' | 'afterRemove', callback?: (event: CompositeEvent) => void): void;
+    static off(object: MouseConstraint, eventNames: 'mousedown' | 'mousemove' | 'mouseup', callback?: (event: MouseConstraintEvent) => void): void;
+    static off(object: MouseConstraint, eventNames: 'startdrag' | 'enddrag', callback?: (event: MouseConstraintDragEvent) => void): void;
+    static off(object: Body, eventNames: 'sleepStart' | 'sleepEnd', callback?: (event: BodySleepEvent) => void): void;
+    static off(object: Render, eventNames: keyof RenderEventMap, callback?: (event: RenderEvent) => void): void;
+    static off(object: unknown, callback: (event: never) => void): void;
+    static off(object: unknown, eventNames?: string, callback?: (event: never) => void): void;
 
     static trigger(object: unknown, eventNames: string, event?: Record<string, unknown>): void;
 }

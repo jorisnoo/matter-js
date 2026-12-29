@@ -33,6 +33,7 @@ import Matter, {
     Plugin,
     Resolver,
     SAT,
+    type EngineCollisionEvent,
 } from 'matter-js';
 
 // ---- Engine ----
@@ -210,6 +211,32 @@ Events.on(render, 'afterRender', (event) => {
 });
 
 Events.on(body, 'sleepStart', (_event) => {});
+
+const onHit = (event: EngineCollisionEvent) => {
+    const pairs: Pair[] = event.pairs;
+    void pairs;
+};
+Events.on(engine, 'collisionStart', onHit);
+Events.off(engine, 'collisionStart', onHit);
+Events.off(engine, onHit);
+
+const afterUpdateHandler = Events.on(engine, 'afterUpdate', (event) => {
+    const delta: number = event.delta;
+    void delta;
+});
+Events.off(engine, 'afterUpdate', afterUpdateHandler);
+Events.off(engine, 'beforeUpdate afterUpdate', afterUpdateHandler);
+
+const onDrag = Events.on(mouseConstraint, 'startdrag', (event) => {
+    const dragBody: Body = event.body;
+    void dragBody;
+});
+Events.off(mouseConstraint, 'startdrag', onDrag);
+
+const onCustom = (event: { data: string }) => {
+    void event.data;
+};
+Events.off(engine, 'customEvent', onCustom);
 
 Events.off(engine, 'beforeUpdate');
 Events.off(engine);
