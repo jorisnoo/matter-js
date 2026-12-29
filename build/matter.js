@@ -4644,7 +4644,7 @@ var Engine = class Engine {
 *
 * @class Mouse
 */
-var _windowListeners = /* @__PURE__ */ new WeakMap();
+var _releaseListeners = /* @__PURE__ */ new WeakMap();
 var Mouse = class Mouse {
 	/**
 	* Creates a mouse input.
@@ -4691,7 +4691,11 @@ var Mouse = class Mouse {
 			if (event.changedTouches) {
 				mouse.button = 0;
 				if (event.cancelable !== false) event.preventDefault();
-			} else if (mouse.button !== -1 && event.isTrusted && event.buttons === 0) mouse.button = -1;
+				Mouse._watchRelease(mouse);
+			} else if (mouse.button !== -1 && event.isTrusted && event.buttons === 0) {
+				mouse.button = -1;
+				Mouse._unwatchRelease(mouse);
+			}
 			mouse.absolute.x = position.x;
 			mouse.absolute.y = position.y;
 			mouse.position.x = mouse.absolute.x * mouse.scale.x + mouse.offset.x;
@@ -4704,6 +4708,7 @@ var Mouse = class Mouse {
 				mouse.button = 0;
 				if (event.cancelable !== false) event.preventDefault();
 			} else mouse.button = event.button;
+			Mouse._watchRelease(mouse);
 			mouse.absolute.x = position.x;
 			mouse.absolute.y = position.y;
 			mouse.position.x = mouse.absolute.x * mouse.scale.x + mouse.offset.x;
@@ -4716,6 +4721,7 @@ var Mouse = class Mouse {
 			const touches = event.changedTouches;
 			if (touches && event.cancelable !== false) event.preventDefault();
 			mouse.button = -1;
+			Mouse._unwatchRelease(mouse);
 			if (touches ? touches.length > 0 : typeof event.pageX === "number" && typeof event.pageY === "number") {
 				const position = Mouse._getRelativeMousePosition(event, mouse.element, mouse.pixelRatio);
 				mouse.absolute.x = position.x;
@@ -4751,7 +4757,6 @@ var Mouse = class Mouse {
 	*/
 	static setElement(mouse, element) {
 		const previous = mouse.element;
-		const previousWindowState = _windowListeners.get(mouse);
 		if (previous && previous !== element) {
 			previous.removeEventListener("mousemove", mouse.mousemove);
 			previous.removeEventListener("mousedown", mouse.mousedown);
@@ -4761,10 +4766,7 @@ var Mouse = class Mouse {
 			previous.removeEventListener("touchstart", mouse.mousedown);
 			previous.removeEventListener("touchend", mouse.mouseup);
 			previous.removeEventListener("touchcancel", mouse.mouseup);
-			if (previousWindowState && previousWindowState.target && typeof previousWindowState.target.removeEventListener === "function") {
-				previousWindowState.target.removeEventListener("mouseup", previousWindowState.mouseup);
-				previousWindowState.target.removeEventListener("blur", previousWindowState.blur);
-			}
+			Mouse._unwatchRelease(mouse);
 			Mouse.clearSourceEvents(mouse);
 			mouse.button = -1;
 		}
@@ -4779,26 +4781,49 @@ var Mouse = class Mouse {
 		element.addEventListener("touchstart", mouse.mousedown, { passive: false });
 		element.addEventListener("touchend", mouse.mouseup, { passive: false });
 		element.addEventListener("touchcancel", mouse.mouseup, { passive: false });
-		const targetWindow = element.ownerDocument && element.ownerDocument.defaultView || (typeof window !== "undefined" ? window : null);
-		const windowState = previousWindowState || {
-			target: null,
-			mouseup: function(event) {
-				if (mouse.button !== -1) mouse.mouseup(event);
-			},
-			blur: function() {
-				if (mouse.button !== -1) mouse.button = -1;
-			}
+	}
+	/**
+	* Listens on the element's window for a release or blur that the element itself would miss.
+	* @method _watchRelease
+	* @private
+	* @param {mouse} mouse
+	*/
+	static _watchRelease(mouse) {
+		const element = mouse.element;
+		const target = element.ownerDocument && element.ownerDocument.defaultView || (typeof window !== "undefined" ? window : null);
+		const current = _releaseListeners.get(mouse);
+		if (current && current.target === target) return;
+		Mouse._unwatchRelease(mouse);
+		if (!target || typeof target.addEventListener !== "function") return;
+		const mouseup = function(event) {
+			Mouse._unwatchRelease(mouse);
+			if (mouse.button !== -1) mouse.mouseup(event);
 		};
-		if (previousWindowState && previousWindowState.target && previousWindowState.target !== targetWindow && typeof previousWindowState.target.removeEventListener === "function") {
-			previousWindowState.target.removeEventListener("mouseup", windowState.mouseup);
-			previousWindowState.target.removeEventListener("blur", windowState.blur);
+		const blur = function() {
+			Mouse._unwatchRelease(mouse);
+			mouse.button = -1;
+		};
+		target.addEventListener("mouseup", mouseup, { passive: true });
+		target.addEventListener("blur", blur);
+		_releaseListeners.set(mouse, {
+			target,
+			mouseup,
+			blur
+		});
+	}
+	/**
+	* Removes the window listeners added by `Mouse._watchRelease`, if any.
+	* @method _unwatchRelease
+	* @private
+	* @param {mouse} mouse
+	*/
+	static _unwatchRelease(mouse) {
+		const current = _releaseListeners.get(mouse);
+		if (current) {
+			current.target.removeEventListener("mouseup", current.mouseup);
+			current.target.removeEventListener("blur", current.blur);
+			_releaseListeners.delete(mouse);
 		}
-		if (targetWindow && typeof targetWindow.addEventListener === "function") {
-			if (targetWindow !== element) targetWindow.addEventListener("mouseup", windowState.mouseup, { passive: true });
-			targetWindow.addEventListener("blur", windowState.blur);
-			windowState.target = targetWindow;
-		} else windowState.target = null;
-		_windowListeners.set(mouse, windowState);
 	}
 	/**
 	* Clears all captured source events.

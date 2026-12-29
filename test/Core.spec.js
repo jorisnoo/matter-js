@@ -244,7 +244,7 @@ test('dragging ends when released outside the element, on window blur, on touchc
         const secondCanvas = makeCanvas(otherWin);
         Mouse.setElement(mouse, secondCanvas);
 
-        mouse.button = 0;
+        secondCanvas.dispatchEvent(pointerEvent('mousedown', { button: 0, pageX: 10, pageY: 10 }));
         canvas.dispatchEvent(pointerEvent('touchcancel', { changedTouches: [{ pageX: 10, pageY: 10 }] }));
         win.dispatchEvent(pointerEvent('mouseup', { button: 0, pageX: 10, pageY: 10 }));
         win.dispatchEvent(new Event('blur'));
@@ -252,6 +252,102 @@ test('dragging ends when released outside the element, on window blur, on touchc
 
         otherWin.dispatchEvent(pointerEvent('mouseup', { button: 0, pageX: 10, pageY: 10 }));
         expect(mouse.button).toBe(-1);
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
+
+test('a mouse listens on the window only while pressed, so removed elements can be freed', () => {
+    const makeWindow = () => {
+        const win = Object.assign(new EventTarget(), { pageXOffset: 0, pageYOffset: 0, active: new Set() });
+        const { addEventListener, removeEventListener } = win;
+        win.addEventListener = (type, listener, options) => {
+            win.active.add(listener);
+            addEventListener.call(win, type, listener, options);
+        };
+        win.removeEventListener = (type, listener) => {
+            win.active.delete(listener);
+            removeEventListener.call(win, type, listener);
+        };
+        return win;
+    };
+    const makeCanvas = (ownerWindow) => Object.assign(new EventTarget(), {
+        ownerDocument: { defaultView: ownerWindow },
+        getAttribute: () => '1',
+        getBoundingClientRect: () => ({ left: 0, top: 0 }),
+        clientWidth: 600, clientHeight: 400,
+        width: 600, height: 400
+    });
+    const point = { pageX: 10, pageY: 10 };
+    const send = (target, type, props) => target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), props));
+
+    const win = makeWindow();
+    vi.stubGlobal('document', { documentElement: {} });
+    vi.stubGlobal('window', win);
+
+    try {
+        const canvas = makeCanvas(win);
+        const mouse = Mouse.create(canvas);
+        const press = () => send(canvas, 'mousedown', { button: 0, ...point });
+        const touch = (type) => send(canvas, type, { changedTouches: [point] });
+        const expectHeld = () => {
+            expect(mouse.button).toBe(0);
+            expect(win.active.size).toBe(2);
+        };
+        const expectReleased = () => {
+            expect(mouse.button).toBe(-1);
+            expect(win.active.size).toBe(0);
+        };
+
+        expectReleased();
+        send(canvas, 'mousemove', point);
+        expectReleased();
+
+        const releases = {
+            'on the element': () => send(canvas, 'mouseup', { button: 0, ...point }),
+            'outside the element': () => send(win, 'mouseup', { button: 0, ...point }),
+            'by window blur': () => send(win, 'blur'),
+            'missed': () => mouse.mousemove({ ...point, buttons: 0, isTrusted: true })
+        };
+        for (const release of Object.values(releases)) {
+            press();
+            press();
+            expectHeld();
+            release();
+            expectReleased();
+        }
+
+        for (const type of ['touchend', 'touchcancel']) {
+            touch('touchstart');
+            touch('touchmove');
+            expectHeld();
+            touch(type);
+            expectReleased();
+        }
+
+        // A touch that keeps moving after a blur presses again and can still be ended by another blur
+        touch('touchstart');
+        send(win, 'blur');
+        expectReleased();
+        touch('touchmove');
+        expectHeld();
+        send(win, 'blur');
+        expectReleased();
+
+        // A button reset by the application does not leave the listeners behind
+        press();
+        mouse.button = -1;
+        send(win, 'mouseup', { button: 0, ...point });
+        expectReleased();
+
+        // Rebinding to the same element keeps the press, a different element ends it
+        press();
+        Mouse.setElement(mouse, canvas);
+        expectHeld();
+        const otherWin = makeWindow();
+        Mouse.setElement(mouse, makeCanvas(otherWin));
+        expectReleased();
+        expect(otherWin.active.size).toBe(0);
     } finally {
         vi.unstubAllGlobals();
     }
