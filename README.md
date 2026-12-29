@@ -110,7 +110,7 @@ See how others are using matter.js physics
 - Canvas renderer (supports vectors and textures)
 - [MatterTools](https://github.com/liabru/matter-tools) for creating, testing and debugging worlds
 - World state serialisation with [resurrect.js](https://github.com/skeeto/resurrect-js) (see below)
-- Modern browsers with ES2022 module support and Node.js 18+
+- Modern browsers with ES2022 module support and Node.js 26
 - Mobile-compatible (touch, responsive)
 - An original JavaScript physics implementation (not a port)
 
@@ -174,9 +174,9 @@ See the [API Documentation](https://brm.io/matter-js/docs/) and the [wiki](https
 
 ### Building and Contributing
 
-To build you must first install [node.js](https://nodejs.org/), then run
+To build, install [Node.js 26](https://nodejs.org/) and run
 
-	npm install
+	npm ci
 
 This will install the required build dependencies, then run
 

@@ -12,7 +12,7 @@ Before contributing please read the license agreement described at the beginning
 
 ## Building
 
-The development tools require Node.js 20.19+ (20.x) or 22.12+. From this checkout run:
+The development tools require Node.js 26. From this checkout run:
 
 	npm ci
 
