@@ -110,7 +110,7 @@ See how others are using matter.js physics
 - Canvas renderer (supports vectors and textures)
 - [MatterTools](https://github.com/liabru/matter-tools) for creating, testing and debugging worlds
 - World state serialisation with [resurrect.js](https://github.com/skeeto/resurrect-js) (see below)
-- Modern browsers with ES2022 module support and Node.js 26
+- Modern browsers with ES2022 module support and Node.js 18+
 - Mobile-compatible (touch, responsive)
 - An original JavaScript physics implementation (not a port)
 
