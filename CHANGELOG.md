@@ -1,3 +1,17 @@
+## [1.1.0] - 2026-12-29
+
+### Breaking
+
+- Requires Node.js 26 for installation and server-side use, as declared in `engines`. Browser support is unchanged.
+
+### Fixed
+
+- End a drag when the mouse is released outside the canvas, when the window loses focus, when the browser cancels a touch, or when the pointer returns with no button pressed. Bodies used to stay attached to the pointer until the next click.
+- Keep collisions working when an existing or restored world is passed to `Engine.create`. Bodies used to fall through each other until something was added to or removed from the world.
+- Give new bodies unused ids after loading a saved world, and assign new ids to the parts of compound bodies in `Engine.merge`. Duplicate ids could make bodies fall through the floor.
+- Keep each part's position and offset in the inertia of a compound body when resizing it with `Body.scale`. Resized bodies used to spin too easily.
+- Accept typed handlers in `Events.off` in strict TypeScript projects.
+
 ## [1.0.3] - 2026-12-14
 
 ### Fixed
