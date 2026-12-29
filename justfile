@@ -36,3 +36,15 @@ test-all:
 
 # Run all checks
 check: lint test
+
+# Run the checks GitHub runs, with the installed dependencies
+verify:
+    npm run build
+    npm run build-demo
+    npm run lint
+    npm run test-types
+    npm test
+    npx --no-install playwright-core install chromium --only-shell
+    npm run test-browser
+    # The committed bundles must match the source
+    git diff --exit-code -- build
