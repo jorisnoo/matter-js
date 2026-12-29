@@ -374,3 +374,61 @@ test('Engine.merge assigns fresh ids to compound body parts so new bodies do not
         Common._nextId = Math.max(Common._nextId, savedNextId);
     }
 });
+
+test('Body.scale and Composite.scale preserve compound rotational inertia and handle off-centre scaling', () => {
+    const makeCompound = (sx, sy) => Body.create({
+        parts: [
+            Bodies.rectangle(-100 * sx, 0, 20 * sx, 20 * sy),
+            Bodies.rectangle(100 * sx, 0, 20 * sx, 20 * sy)
+        ]
+    });
+
+    const body = makeCompound(1, 1);
+    const originalInertia = body.inertia;
+
+    // Scaling by 1x changes nothing
+    Body.scale(body, 1, 1);
+    expect(body.inertia).toBeCloseTo(originalInertia, 10);
+    expect(body.inverseInertia).toBeCloseTo(1 / originalInertia, 12);
+
+    // Scaling to 2x matches a compound body built at 2x
+    Body.scale(body, 2, 2);
+    const built2x = makeCompound(2, 2);
+    expect(body.inertia).toBeCloseTo(built2x.inertia, 8);
+    expect(body.inverseInertia).toBeCloseTo(built2x.inverseInertia, 12);
+
+    // Scaling back to 1x restores original inertia
+    Body.scale(body, 0.5, 0.5);
+    expect(body.inertia).toBeCloseTo(originalInertia, 8);
+
+    // Non-uniform scaling matches a body built with those dimensions
+    const nonUniform = makeCompound(1, 1);
+    Body.scale(nonUniform, 2, 1);
+    const builtNonUniform = makeCompound(2, 1);
+    expect(nonUniform.inertia).toBeCloseTo(builtNonUniform.inertia, 8);
+
+    // Composite.scale updates compound body inertia consistently
+    const composite = Composite.create();
+    const inComposite = makeCompound(1, 1);
+    Composite.add(composite, inComposite);
+    Composite.scale(composite, 1.5, 1.5, { x: 0, y: 0 });
+    const built15x = makeCompound(1.5, 1.5);
+    expect(inComposite.inertia).toBeCloseTo(built15x.inertia, 8);
+
+    // Single-part body scaled around an external point computes inertia about its new centre
+    const single = Bodies.rectangle(100, 0, 20, 20);
+    Body.scale(single, 2, 2, { x: 0, y: 0 });
+    const singleBuilt2x = Bodies.rectangle(200, 0, 40, 40);
+    expect(single.position).toEqual({ x: 200, y: 0 });
+    expect(single.inertia).toBeCloseTo(singleBuilt2x.inertia, 8);
+
+    // Static compound bodies retain infinite mass and inertia
+    const staticCompound = Body.create({
+        parts: [Bodies.rectangle(-50, 0, 20, 20), Bodies.rectangle(50, 0, 20, 20)],
+        isStatic: true
+    });
+    Body.scale(staticCompound, 2, 2);
+    expect(staticCompound.mass).toBe(Infinity);
+    expect(staticCompound.inertia).toBe(Infinity);
+    expect(staticCompound.inverseInertia).toBe(0);
+});

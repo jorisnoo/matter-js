@@ -688,8 +688,7 @@ class Body {
      * @param {vector} [point]
      */
     static scale(body, scaleX, scaleY, point) {
-        let totalArea = 0,
-            totalInertia = 0;
+        let totalArea = 0;
 
         point = point || body.position;
 
@@ -704,6 +703,10 @@ class Body {
             part.area = Vertices.area(part.vertices);
             Body.setMass(part, body.density * part.area);
 
+            // scale position before centring vertices at origin for inertia
+            part.position.x = point.x + (part.position.x - point.x) * scaleX;
+            part.position.y = point.y + (part.position.y - point.y) * scaleY;
+
             // update inertia (requires vertices to be at origin)
             Vertices.translate(part.vertices, { x: -part.position.x, y: -part.position.y });
             Body.setInertia(part, Body._inertiaScale * Vertices.inertia(part.vertices, part.mass));
@@ -711,12 +714,7 @@ class Body {
 
             if (i > 0) {
                 totalArea += part.area;
-                totalInertia += part.inertia;
             }
-
-            // scale position
-            part.position.x = point.x + (part.position.x - point.x) * scaleX;
-            part.position.y = point.y + (part.position.y - point.y) * scaleY;
 
             // update bounds
             Bounds.update(part.bounds, part.vertices, body.velocity);
@@ -728,7 +726,7 @@ class Body {
 
             if (!body.isStatic) {
                 Body.setMass(body, body.density * totalArea);
-                Body.setInertia(body, totalInertia);
+                Body.setInertia(body, Body._totalProperties(body).inertia);
             }
         }
 
