@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test, vi } from 'vitest';
+import Resurrect from 'matter-tools/libs/resurrect-js/resurrect.js';
 import Matter, { Bodies, Body, Common, Composite, Constraint, Engine, Events, Mouse, MouseConstraint } from '../src/module/index.js';
 
 test('module export condition resolves the source classes and assembled namespace', () => {
@@ -253,5 +254,69 @@ test('dragging ends when released outside the element, on window blur, on touchc
         expect(mouse.button).toBe(-1);
     } finally {
         vi.unstubAllGlobals();
+    }
+});
+
+test('Engine.create({ world }) detects collisions for an already-stepped or restored world', () => {
+    const engine = Engine.create();
+    const floor = Bodies.rectangle(400, 600, 800, 60, { isStatic: true });
+    const box = Bodies.rectangle(400, 500, 40, 40);
+    Composite.add(engine.world, [floor, box]);
+
+    for (let i = 0; i < 60; i++) {
+        Engine.update(engine, 1000 / 60);
+    }
+    const settledY = box.position.y;
+    expect(engine.world.isModified).toBe(false);
+    expect(settledY).toBeCloseTo(550, 0);
+
+    // Passing the already-stepped world directly to a new engine
+    const resumed = Engine.create({ world: engine.world });
+    for (let i = 0; i < 120; i++) {
+        Engine.update(resumed, 1000 / 60);
+    }
+    expect(resumed.detector.bodies).toHaveLength(2);
+    expect(box.position.y).toBeCloseTo(settledY, 0);
+
+    // Restoring a snapshot in a fresh session (Common._nextId reset) and passing it via { world }
+    const serializer = new Resurrect({
+        prefix: '$',
+        cleanup: true,
+        resolver: new Resurrect.NamespaceResolver(Matter)
+    });
+    const compound = Body.create({
+        parts: [Bodies.rectangle(200, 520, 30, 30), Bodies.rectangle(230, 520, 30, 30)]
+    });
+    Composite.add(resumed.world, compound);
+    for (let i = 0; i < 30; i++) {
+        Engine.update(resumed, 1000 / 60);
+    }
+    const snapshot = serializer.stringify(resumed.world);
+
+    const savedNextId = Common._nextId;
+    try {
+        Common._nextId = 0;
+        const restoredWorld = serializer.resurrect(snapshot);
+        const fromSnapshot = Engine.create({ world: restoredWorld });
+        const added = Bodies.rectangle(500, 450, 40, 40);
+        Composite.add(fromSnapshot.world, added);
+
+        const ids = Composite.allBodies(fromSnapshot.world).flatMap((b) =>
+            b.parts.length > 1 ? b.parts.map((p) => p.id) : [b.id]
+        );
+        expect(new Set(ids).size).toBe(ids.length);
+
+        for (let i = 0; i < 120; i++) {
+            Engine.update(fromSnapshot, 1000 / 60);
+        }
+        expect(fromSnapshot.detector.bodies).toHaveLength(4);
+        expect(added.position.y).toBeCloseTo(550, 0);
+        for (const body of Composite.allBodies(fromSnapshot.world)) {
+            if (!body.isStatic) {
+                expect(body.position.y).toBeLessThan(580);
+            }
+        }
+    } finally {
+        Common._nextId = Math.max(Common._nextId, savedNextId);
     }
 });
