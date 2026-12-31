@@ -119,7 +119,7 @@ See how others are using matter.js physics
 Install the tagged fork rather than the upstream npm package:
 
 ```sh
-npm install github:jorisnoo/matter-js#1.1.2
+npm install github:jorisnoo/matter-js#1.2.0
 ```
 
 ```js
@@ -136,6 +136,17 @@ const serializer = new Resurrect({ prefix: '$', cleanup: true });
 serializer.resolver = new Resurrect.NamespaceResolver(Matter);
 const world = serializer.resurrect(serializer.stringify(engine.world));
 ```
+
+### Collision response
+
+The default solver is `classic`. For scenes with tall stacks, try the `stiff` solver from [the upstream proposal](https://github.com/liabru/matter-js/pull/1358). It can reduce overlap at the same iteration count, especially in stacks. Compare resting positions, friction and bouncing in your scene before switching.
+
+```js
+import { Engine } from 'matter-js';
+const engine = Engine.create({ solver: 'stiff', enableSleeping: true });
+```
+
+Choose a solver when creating the engine. The setting applies to that engine only. Both solvers wake sleeping bodies that lose their support. Both use the new rounded corners, which can change a body's area, rotational inertia and resting position.
 
 ### Performance with other tools (e.g. Webpack, Vue etc.)
 

@@ -32,6 +32,7 @@ class Engine {
         options = options || {};
 
         const defaults = {
+            solver: 'classic',
             positionIterations: 6,
             velocityIterations: 4,
             constraintIterations: 2,
@@ -128,6 +129,10 @@ class Engine {
         const allBodies = Composite.allBodies(world),
             allConstraints = Composite.allConstraints(world);
 
+        // Share the membership check between waking neighbours and retiring
+        // cached contacts. No set is needed on ordinary simulation steps.
+        const remaining = world.isModified && pairs.list.length ? new Set(allBodies) : null;
+
         // if the world has changed
         if (world.isModified) {
             // update the detector bodies
@@ -135,6 +140,11 @@ class Engine {
 
             // reset all composite modified flags
             Composite.setModified(world, false, false, true);
+
+            // Only the previous step still knows which bodies the removed ones supported.
+            if (engine.enableSleeping && remaining) {
+                Sleeping._wakeAfterRemoval(remaining, pairs.list);
+            }
         }
 
         // update sleeping if enabled
@@ -162,7 +172,7 @@ class Engine {
         const collisions = Detector.collisions(detector);
 
         // update collision pairs
-        Pairs.update(pairs, collisions, timestamp);
+        Pairs.update(pairs, collisions, timestamp, remaining);
 
         // wake up bodies involved in collisions
         if (engine.enableSleeping)
@@ -178,13 +188,15 @@ class Engine {
         }
 
         // iteratively resolve position between collisions
-        const positionDamping = Common.clamp(20 / engine.positionIterations, 0, 1);
+        const stiff = engine.solver === 'stiff';
+        const positionDamping = Common.clamp((stiff ? 6 : 20) / engine.positionIterations, 0, 1);
 
-        Resolver.preSolvePosition(pairs.list);
+        Resolver.preSolvePosition(pairs.list, stiff);
         for (i = 0; i < engine.positionIterations; i++) {
-            Resolver.solvePosition(pairs.list, delta, positionDamping);
+            Resolver.solvePosition(pairs.list, delta, positionDamping, stiff);
         }
-        Resolver.postSolvePosition(allBodies);
+        if (stiff) Resolver._updateSeparations(pairs.list);
+        Resolver.postSolvePosition(allBodies, stiff);
 
         // update all constraints (second pass)
         Constraint.preSolveAll(allBodies);
@@ -194,9 +206,9 @@ class Engine {
         Constraint.postSolveAll(allBodies);
 
         // iteratively resolve velocity between collisions
-        Resolver.preSolveVelocity(pairs.list);
+        Resolver.preSolveVelocity(pairs.list, stiff);
         for (i = 0; i < engine.velocityIterations; i++) {
-            Resolver.solveVelocity(pairs.list, delta);
+            Resolver.solveVelocity(pairs.list, delta, stiff);
         }
 
         // update body speed and velocity properties
@@ -474,6 +486,14 @@ class Engine {
 *  Properties Documentation
 *
 */
+
+/**
+ * Choose 'stiff' for less overlap in tall stacks. The classic solver preserves
+ * existing contact response. Choose the solver before starting the simulation.
+ * @property solver
+ * @type string
+ * @default 'classic'
+ */
 
 /**
  * An integer `Number` that specifies the number of position iterations to perform each update.

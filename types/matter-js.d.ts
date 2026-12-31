@@ -138,6 +138,7 @@ export interface CompositeOptions {
 }
 
 export interface EngineOptions {
+    solver?: 'classic' | 'stiff';
     positionIterations?: number;
     velocityIterations?: number;
     constraintIterations?: number;
@@ -475,6 +476,7 @@ export class MouseConstraint {
  * The `Matter.Engine` module contains methods for creating and manipulating engines.
  */
 export class Engine {
+    solver: 'classic' | 'stiff';
     positionIterations: number;
     velocityIterations: number;
     constraintIterations: number;
@@ -794,7 +796,7 @@ export class Pairs {
     constructor(options?: Record<string, unknown>);
 
     static create(options?: Record<string, unknown>): Pairs;
-    static update(pairs: Pairs, collisions: Collision[], timestamp: number): void;
+    static update(pairs: Pairs, collisions: Collision[], timestamp: number, remaining?: ReadonlySet<Body> | null): void;
     static clear(pairs: Pairs): Pairs;
 }
 
@@ -812,11 +814,11 @@ export class Query {
  * The `Matter.Resolver` module contains methods for resolving collision pairs.
  */
 export class Resolver {
-    static preSolvePosition(pairs: Pair[]): void;
-    static solvePosition(pairs: Pair[], delta: number, damping?: number): void;
-    static postSolvePosition(bodies: Body[]): void;
-    static preSolveVelocity(pairs: Pair[]): void;
-    static solveVelocity(pairs: Pair[], delta: number): void;
+    static preSolvePosition(pairs: Pair[], stiff?: boolean): void;
+    static solvePosition(pairs: Pair[], delta: number, damping?: number, stiff?: boolean): void;
+    static postSolvePosition(bodies: Body[], stiff?: boolean): void;
+    static preSolveVelocity(pairs: Pair[], stiff?: boolean): void;
+    static solveVelocity(pairs: Pair[], delta: number, stiff?: boolean): void;
 }
 
 /**

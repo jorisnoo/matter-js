@@ -17,10 +17,15 @@ const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const examplesUrl = url.pathToFileURL(path.resolve(__dirname, '../examples/index.js')).href;
 const ExamplePromise = import(examplesUrl);
 
-// Upstream 0.20.0, with only the reference inertia correction in ExampleWorker.
+// Upstream 0.20.0, with the independent reference corrections in Reference.js.
 const require = createRequire(import.meta.url);
 const referencePath = require.resolve('matter-js-upstream');
 const MatterBuild = require(referencePath);
+
+const solver = getArg('solver', null);
+if (solver && !['classic', 'stiff'].includes(solver)) {
+    throw new Error('MATTER_TEST_SOLVER must be classic or stiff');
+}
 
 const testComparison = getArg('compare', null) !== 'false';
 const saveComparison = getArg('save', null) === 'true';
@@ -59,6 +64,7 @@ const captureExamples = async useDev => {
         const result = await runExample({
             name,
             useDev,
+            solver: useDev ? solver : null,
             updates: updates,
             repeats: benchmark ? Math.max(repeats, 3) : repeats,
             stableSort: false,
@@ -88,7 +94,7 @@ afterAll(async () => {
     const devSize = fs.statSync('./build/matter.dev.min.js').size;
 
     console.log(
-        'Examples ran against upstream release and current build\n\n'
+        `Examples ran against adjusted upstream 0.20.0 and the current build (${solver || 'default'} solver)\n\n`
         + logReport(build, `upstream`) + '\n'
         + logReport(dev, `current`) + '\n'
         + comparisonReport(dev, build, devSize, buildSize, MatterBuild.version, saveComparison, benchmark)

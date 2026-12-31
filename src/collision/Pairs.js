@@ -42,8 +42,9 @@ class Pairs {
      * @param {object} pairs
      * @param {collision[]} collisions
      * @param {number} timestamp
+     * @param {Set<body>} [remaining] Current world bodies when membership changed.
      */
-    static update(pairs, collisions, timestamp) {
+    static update(pairs, collisions, timestamp, remaining) {
         const pairUpdate = Pair.update,
             pairCreate = Pair.create,
             pairSetActive = Pair.setActive,
@@ -93,18 +94,22 @@ class Pairs {
         for (i = 0; i < pairsListLength; i++) {
             pair = pairsList[i];
 
-            // pair is active if updated this timestep
-            if (pair.timeUpdated >= timestamp) {
+            // A paused engine may reuse the timestamp even after a removal.
+            const { parentA, parentB } = pair.collision;
+            const inWorld = !remaining || (remaining.has(parentA) && remaining.has(parentB));
+            if (inWorld && pair.timeUpdated >= timestamp) {
                 // keep active pairs
                 pairsList[pairsListIndex++] = pair;
             } else {
                 pairSetActive(pair, false, timestamp);
 
-                // keep inactive pairs if both bodies may be sleeping
-                if (pair.collision.bodyA.sleepCounter > 0 && pair.collision.bodyB.sleepCounter > 0) {
+                // Cache contacts while the bodies settle. Compound parts never
+                // sleep independently, and a static floor need not sleep at all.
+                const settling = (parentA.sleepCounter > 0 && parentB.sleepCounter > 0)
+                    || (parentA.isStatic && parentB.isSleeping) || (parentB.isStatic && parentA.isSleeping);
+                if (inWorld && settling) {
                     pairsList[pairsListIndex++] = pair;
                 } else {
-                    // remove inactive pairs if either body awake
                     collisionEnd[collisionEndIndex++] = pair;
                     delete pairsTable[pair.id];
                 }

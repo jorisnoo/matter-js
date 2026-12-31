@@ -1,3 +1,4 @@
+import { applyReferenceCorrections } from './Reference.js';
 import { importUncached, requireUncached, serialize, smoothExp } from './TestTools.js';
 
 const consoleOriginal = global.console;
@@ -47,6 +48,7 @@ const runExample = async (options) => {
 
             runner = example.runner;
             engine = example.engine;
+            if (options.solver) engine.solver = options.solver;
             render = example.render;
 
             for (j = 0; j < options.updates; j += 1) {
@@ -71,8 +73,14 @@ const runExample = async (options) => {
                     timeDeltaAverage = smoothExp(timeDeltaAverage, timeDelta);
                 }
 
-                let overlapTotalUpdate = 0;
-                let overlapCountUpdate = 0;
+                if (options.solver === 'stiff') {
+                    for (const body of Matter.Composite.allBodies(engine.world)) {
+                        if (!Number.isFinite(body.position.x + body.position.y + body.angle
+                            + body.velocity.x + body.velocity.y + body.angularVelocity)) {
+                            throw new Error(`Non-finite motion in body ${body.id}`);
+                        }
+                    }
+                }
 
                 const pairsList = engine.pairs.list;
                 const pairsListLength = engine.pairs.list.length;
@@ -84,15 +92,10 @@ const runExample = async (options) => {
                         const overlap = pairOverlap(pair);
 
                         if (overlap >= 0) {
-                            overlapTotalUpdate += overlap;
-                            overlapCountUpdate += 1;
+                            overlapTotal += overlap;
+                            overlapCount += 1;
                         }
                     }
-                }
-
-                if (overlapCountUpdate > 0) {
-                    overlapTotal += overlapTotalUpdate / overlapCountUpdate;
-                    overlapCount += 1;
                 }
 
                 if (!extrinsicCapture && engine.timing.timestamp >= 1000) {
@@ -109,6 +112,7 @@ const runExample = async (options) => {
             duration: timeDeltaAverage,
             memory: memoryDeltaAverage,
             overlap: overlapTotal / (overlapCount || 1),
+            overlapCount,
             extrinsic: extrinsicCapture,
             intrinsic: captureIntrinsics(engine, Matter),
             state: captureState(engine, runner, render),
@@ -133,19 +137,7 @@ const prepareMatter = async (options) => {
     }
 
     if (!options.useDev) {
-        // Upstream 2ad61a4 changed the source but not build/matter.js.
-        // Recalculate only the inertia on this uncached reference instance.
-        const totalProperties = Matter.Body._totalProperties;
-        Matter.Body._totalProperties = (body) => {
-            const properties = totalProperties(body);
-            properties.inertia = 0;
-            for (let i = body.parts.length === 1 ? 0 : 1; i < body.parts.length; i++) {
-                const part = body.parts[i];
-                properties.inertia += part.inertia + part.mass * Math.pow(
-                    Matter.Vector.magnitude(Matter.Vector.sub(part.position, properties.centre)), 2);
-            }
-            return properties;
-        };
+        applyReferenceCorrections(Matter, options.name);
     }
 
     Matter.Common.info = Matter.Common.warn = Matter.Common.log;
