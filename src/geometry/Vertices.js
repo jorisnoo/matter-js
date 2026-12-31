@@ -309,7 +309,6 @@ class Vertices {
             });
 
             const diagonalRadius = Math.sqrt(2 * Math.pow(currentRadius, 2)),
-                radiusVector = Vector.mult(Common.clone(prevNormal), currentRadius),
                 midNormal = Vector.normalise(Vector.mult(Vector.add(prevNormal, nextNormal), 0.5)),
                 scaledVertex = Vector.sub(vertex, Vector.mult(midNormal, diagonalRadius));
 
@@ -326,11 +325,16 @@ class Vertices {
             if (precision % 2 === 1)
                 precision += 1;
 
-            const alpha = Math.acos(Vector.dot(prevNormal, nextNormal)),
-                theta = alpha / precision;
+            // A fractional automatic quality still produces a whole number of
+            // samples. Intersect successive tangents so both ends lie on the
+            // straight edges, without duplicate vertices on half-height pills.
+            precision = Math.ceil(precision);
+            const alpha = Math.acos(Common.clamp(Vector.dot(prevNormal, nextNormal), -1, 1)),
+                theta = alpha / precision,
+                radiusVector = Vector.mult(prevNormal, currentRadius / Math.cos(theta / 2));
 
             for (let j = 0; j < precision; j++) {
-                newVertices.push(Vector.add(Vector.rotate(radiusVector, theta * j), scaledVertex));
+                newVertices.push(Vector.add(Vector.rotate(radiusVector, theta * (j + 0.5)), scaledVertex));
             }
         }
 

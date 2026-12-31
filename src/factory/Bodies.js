@@ -16,6 +16,15 @@ import Bounds from '../geometry/Bounds.js';
 import Vector from '../geometry/Vector.js';
 
 class Bodies {
+    static _create(shape, options) {
+        const { chamfer, ...properties } = options;
+        if (chamfer) {
+            shape.vertices = Vertices.chamfer(shape.vertices, chamfer.radius,
+                chamfer.quality, chamfer.qualityMin, chamfer.qualityMax);
+        }
+        return Body.create(Common.extend({}, shape, properties));
+    }
+
     /**
      * Creates a new rigid body model with a rectangle hull.
      * The options parameter is an object that specifies any properties you wish to override the defaults.
@@ -37,14 +46,7 @@ class Bodies {
             vertices: Vertices.fromPath(`L 0 0 L ${width} 0 L ${width} ${height} L 0 ${height}`)
         };
 
-        if (options.chamfer) {
-            const chamfer = options.chamfer;
-            rectangle.vertices = Vertices.chamfer(rectangle.vertices, chamfer.radius,
-                chamfer.quality, chamfer.qualityMin, chamfer.qualityMax);
-            delete options.chamfer;
-        }
-
-        return Body.create(Common.extend({}, rectangle, options));
+        return Bodies._create(rectangle, options);
     }
 
     /**
@@ -88,14 +90,7 @@ class Bodies {
             vertices: Vertices.fromPath(verticesPath)
         };
 
-        if (options.chamfer) {
-            const chamfer = options.chamfer;
-            trapezoid.vertices = Vertices.chamfer(trapezoid.vertices, chamfer.radius,
-                chamfer.quality, chamfer.qualityMin, chamfer.qualityMax);
-            delete options.chamfer;
-        }
-
-        return Body.create(Common.extend({}, trapezoid, options));
+        return Bodies._create(trapezoid, options);
     }
 
     /**
@@ -165,14 +160,7 @@ class Bodies {
             vertices: Vertices.fromPath(path)
         };
 
-        if (options.chamfer) {
-            const chamfer = options.chamfer;
-            polygon.vertices = Vertices.chamfer(polygon.vertices, chamfer.radius,
-                chamfer.quality, chamfer.qualityMin, chamfer.qualityMax);
-            delete options.chamfer;
-        }
-
-        return Body.create(Common.extend({}, polygon, options));
+        return Bodies._create(polygon, options);
     }
 
     /**

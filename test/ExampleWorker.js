@@ -1,3 +1,4 @@
+import { applyReferenceCorrections } from './Reference.js';
 import { importUncached, requireUncached, serialize, smoothExp } from './TestTools.js';
 
 const consoleOriginal = global.console;
@@ -133,43 +134,7 @@ const prepareMatter = async (options) => {
     }
 
     if (!options.useDev) {
-        // For the removal example, independently compute the connected group
-        // of sleepers by scanning contacts until no more can wake (#1364).
-        // The engine uses a contact graph instead, to avoid repeated passes.
-        if (options.name === 'remove') {
-            Matter.before('Engine.update', engine => {
-                if (!engine.enableSleeping || !engine.world.isModified) return;
-                const remaining = new Set(Matter.Composite.allBodies(engine.world));
-                const wake = new Set();
-                let size;
-                do {
-                    size = wake.size;
-                    for (const pair of engine.pairs.list) {
-                        if (pair.isSensor) continue;
-                        const { parentA: a, parentB: b } = pair.collision;
-                        if (a.isSleeping && !a.isStatic && (!remaining.has(b) || wake.has(b))) wake.add(a);
-                        if (b.isSleeping && !b.isStatic && (!remaining.has(a) || wake.has(a))) wake.add(b);
-                    }
-                } while (size !== wake.size);
-                for (const body of wake) {
-                    if (remaining.has(body)) Matter.Sleeping.set(body, false);
-                }
-            });
-        }
-
-        // Upstream 2ad61a4 changed the source but not build/matter.js.
-        // Recalculate only the inertia on this uncached reference instance.
-        const totalProperties = Matter.Body._totalProperties;
-        Matter.Body._totalProperties = (body) => {
-            const properties = totalProperties(body);
-            properties.inertia = 0;
-            for (let i = body.parts.length === 1 ? 0 : 1; i < body.parts.length; i++) {
-                const part = body.parts[i];
-                properties.inertia += part.inertia + part.mass * Math.pow(
-                    Matter.Vector.magnitude(Matter.Vector.sub(part.position, properties.centre)), 2);
-            }
-            return properties;
-        };
+        applyReferenceCorrections(Matter, options.name);
     }
 
     Matter.Common.info = Matter.Common.warn = Matter.Common.log;
