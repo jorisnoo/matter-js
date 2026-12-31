@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- Sleeping bodies fall when their support is removed, including when a group is cleared. Moving the support within the same world leaves the stack asleep.
+- Sleeping bodies fall when their support is removed, including compound bodies and groups. Moving the support within the same world leaves the stack asleep. Clearing a sleeping world releases its cached contacts.
 - Rounded rectangles keep their straight edges level. Rounded shapes can have slightly different areas, inertia and resting positions. Shape factories now leave shared rounding options intact.
 
 ## [1.1.2] - 2027-01-01

@@ -56,8 +56,7 @@ class Sleeping {
 
     // Sleeping contacts remain in the pair list even when marked inactive.
     // Compare object identities so moving a body between composites is harmless.
-    static _wakeAfterRemoval(bodies, pairs) {
-        const remaining = new Set(bodies);
+    static _wakeAfterRemoval(remaining, pairs) {
         const pending = new Set();
 
         for (const pair of pairs) {

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { Bodies, Composite, Engine, Events } from '../src/module/index.js';
+import { Bodies, Body, Composite, Engine, Events } from '../src/module/index.js';
 
 const step = (engine, count = 1) => {
     for (let i = 0; i < count; i++) Engine.update(engine, 1000 / 60);
@@ -50,4 +50,45 @@ test('moving the support within the world or removing a sensor leaves the stack 
     Composite.move(group, base, engine.world);
     step(engine, 5);
     for (const box of [base, lower, upper]) expect(box.isSleeping).toBe(true);
+});
+
+test.each(['classic', 'stiff'])('%s retains support contacts for sleeping compound bodies', solver => {
+    const engine = Engine.create({ enableSleeping: true, solver });
+    const floor = Bodies.rectangle(0, 100, 500, 20, { isStatic: true, sleepThreshold: 0 });
+    const base = Body.create({
+        parts: [-10, 10].map(x => Bodies.rectangle(x, 70, 20, 40))
+    });
+    const box = Bodies.rectangle(0, 30, 40, 40);
+    Composite.add(engine.world, [floor, base, box]);
+    step(engine, 300);
+    expect(base.isSleeping && box.isSleeping).toBe(true);
+    Composite.remove(engine.world, floor);
+    step(engine);
+    expect(base.isSleeping || box.isSleeping).toBe(false);
+    step(engine, 30);
+    expect(box.position.y).toBeGreaterThan(100);
+});
+
+test('clearing a sleeping world ends each contact once and drops the removed bodies', () => {
+    const { engine } = stack();
+    const contacts = engine.pairs.list.slice();
+    expect(contacts.length).toBeGreaterThan(0);
+    const ended = [];
+    Events.on(engine, 'collisionEnd', event => ended.push(...event.pairs));
+    Composite.clear(engine.world);
+    step(engine, 2);
+    expect(ended.map(pair => pair.id)).toEqual(contacts.map(pair => pair.id));
+    expect(engine.pairs.list).toHaveLength(0);
+    expect(engine.pairs.table).toEqual({});
+});
+
+test('a paused world drops an active contact even when the timestamp does not advance', () => {
+    const engine = Engine.create();
+    Composite.add(engine.world, [Bodies.rectangle(0, 0, 40, 40), Bodies.rectangle(0, 39, 40, 40)]);
+    Engine.update(engine, 0);
+    expect(engine.pairs.list).toHaveLength(1);
+    Composite.clear(engine.world);
+    Engine.update(engine, 0);
+    expect(engine.pairs.list).toHaveLength(0);
+    expect(engine.pairs.collisionEnd).toHaveLength(1);
 });

@@ -1478,8 +1478,7 @@ var Sleeping = class Sleeping {
 			} else if (body.sleepCounter > 0) body.sleepCounter -= 1;
 		}
 	}
-	static _wakeAfterRemoval(bodies, pairs) {
-		const remaining = new Set(bodies);
+	static _wakeAfterRemoval(remaining, pairs) {
 		const pending = /* @__PURE__ */ new Set();
 		for (const pair of pairs) {
 			if (pair.isSensor) continue;
@@ -4354,8 +4353,9 @@ var Pairs = class Pairs {
 	* @param {object} pairs
 	* @param {collision[]} collisions
 	* @param {number} timestamp
+	* @param {Set<body>} [remaining] Current world bodies when membership changed.
 	*/
-	static update(pairs, collisions, timestamp) {
+	static update(pairs, collisions, timestamp, remaining) {
 		const pairUpdate = Pair.update;
 		const pairCreate = Pair.create;
 		const pairSetActive = Pair.setActive;
@@ -4390,10 +4390,13 @@ var Pairs = class Pairs {
 		pairsListLength = pairsList.length;
 		for (i = 0; i < pairsListLength; i++) {
 			pair = pairsList[i];
-			if (pair.timeUpdated >= timestamp) pairsList[pairsListIndex++] = pair;
+			const { parentA, parentB } = pair.collision;
+			const inWorld = !remaining || remaining.has(parentA) && remaining.has(parentB);
+			if (inWorld && pair.timeUpdated >= timestamp) pairsList[pairsListIndex++] = pair;
 			else {
 				pairSetActive(pair, false, timestamp);
-				if (pair.collision.bodyA.sleepCounter > 0 && pair.collision.bodyB.sleepCounter > 0) pairsList[pairsListIndex++] = pair;
+				const settling = parentA.sleepCounter > 0 && parentB.sleepCounter > 0 || parentA.isStatic && parentB.isSleeping || parentB.isStatic && parentA.isSleeping;
+				if (inWorld && settling) pairsList[pairsListIndex++] = pair;
 				else {
 					collisionEnd[collisionEndIndex++] = pair;
 					delete pairsTable[pair.id];
@@ -4513,10 +4516,11 @@ var Engine = class Engine {
 		Events.trigger(engine, "beforeUpdate", event);
 		const allBodies = Composite.allBodies(world);
 		const allConstraints = Composite.allConstraints(world);
+		const remaining = world.isModified && pairs.list.length ? new Set(allBodies) : null;
 		if (world.isModified) {
 			Detector.setBodies(detector, allBodies);
 			Composite.setModified(world, false, false, true);
-			if (engine.enableSleeping && pairs.list.length) Sleeping._wakeAfterRemoval(allBodies, pairs.list);
+			if (engine.enableSleeping && remaining) Sleeping._wakeAfterRemoval(remaining, pairs.list);
 		}
 		if (engine.enableSleeping) Sleeping.update(allBodies, delta);
 		Engine._bodiesApplyGravity(allBodies, engine.gravity);
@@ -4526,7 +4530,7 @@ var Engine = class Engine {
 		for (i = 0; i < engine.constraintIterations; i++) Constraint.solveAll(allConstraints, delta);
 		Constraint.postSolveAll(allBodies);
 		const collisions = Detector.collisions(detector);
-		Pairs.update(pairs, collisions, timestamp);
+		Pairs.update(pairs, collisions, timestamp, remaining);
 		if (engine.enableSleeping) Sleeping.afterCollisions(pairs.list);
 		if (pairs.collisionStart.length > 0) Events.trigger(engine, "collisionStart", {
 			pairs: pairs.collisionStart,

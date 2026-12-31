@@ -796,7 +796,7 @@ export class Pairs {
     constructor(options?: Record<string, unknown>);
 
     static create(options?: Record<string, unknown>): Pairs;
-    static update(pairs: Pairs, collisions: Collision[], timestamp: number): void;
+    static update(pairs: Pairs, collisions: Collision[], timestamp: number, remaining?: ReadonlySet<Body> | null): void;
     static clear(pairs: Pairs): Pairs;
 }
 

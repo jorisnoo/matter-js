@@ -129,6 +129,10 @@ class Engine {
         const allBodies = Composite.allBodies(world),
             allConstraints = Composite.allConstraints(world);
 
+        // Share the membership check between waking neighbours and retiring
+        // cached contacts. No set is needed on ordinary simulation steps.
+        const remaining = world.isModified && pairs.list.length ? new Set(allBodies) : null;
+
         // if the world has changed
         if (world.isModified) {
             // update the detector bodies
@@ -138,8 +142,8 @@ class Engine {
             Composite.setModified(world, false, false, true);
 
             // Only the previous step still knows which bodies the removed ones supported.
-            if (engine.enableSleeping && pairs.list.length) {
-                Sleeping._wakeAfterRemoval(allBodies, pairs.list);
+            if (engine.enableSleeping && remaining) {
+                Sleeping._wakeAfterRemoval(remaining, pairs.list);
             }
         }
 
@@ -168,7 +172,7 @@ class Engine {
         const collisions = Detector.collisions(detector);
 
         // update collision pairs
-        Pairs.update(pairs, collisions, timestamp);
+        Pairs.update(pairs, collisions, timestamp, remaining);
 
         // wake up bodies involved in collisions
         if (engine.enableSleeping)
