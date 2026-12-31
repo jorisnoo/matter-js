@@ -22,80 +22,71 @@ class Body {
     static _nextCategory = 0x0001;
     static _baseDelta = 1000 / 60;
 
-    /**
-     * Creates a new rigid body model. The options parameter is an object that specifies any properties you wish to override the defaults.
-     * All properties have default values, and many are pre-calculated automatically based on other properties.
-     * Vertices must be specified in clockwise order.
-     * See the properties section below for detailed information on what you can pass via the `options` object.
-     * @method create
-     * @param {} options
-     * @return {body} body
-     */
-    constructor(options = {}) {
-        const defaults = {
-            id: Common.nextId(),
-            type: 'body',
-            label: 'Body',
-            parts: [],
-            plugin: {},
-            angle: 0,
-            vertices: Vertices.fromPath('L 0 0 L 40 0 L 40 40 L 0 40'),
-            position: { x: 0, y: 0 },
-            force: { x: 0, y: 0 },
-            torque: 0,
-            positionImpulse: { x: 0, y: 0 },
-            constraintImpulse: { x: 0, y: 0, angle: 0 },
-            totalContacts: 0,
-            speed: 0,
-            angularSpeed: 0,
-            velocity: { x: 0, y: 0 },
-            angularVelocity: 0,
-            isSensor: false,
-            isStatic: false,
-            isSleeping: false,
-            motion: 0,
-            sleepThreshold: 60,
-            density: 0.001,
-            restitution: 0,
-            friction: 0.1,
-            frictionStatic: 0.5,
-            frictionAir: 0.01,
-            collisionFilter: {
-                category: 0x0001,
-                mask: 0xFFFFFFFF,
-                group: 0
-            },
-            slop: 0.05,
-            timeScale: 1,
-            render: {
-                visible: true,
-                opacity: 1,
-                strokeStyle: null,
-                fillStyle: null,
-                lineWidth: null,
-                sprite: {
-                    xScale: 1,
-                    yScale: 1,
-                    xOffset: 0,
-                    yOffset: 0
-                }
-            },
-            events: null,
-            bounds: null,
-            chamfer: null,
-            circleRadius: 0,
-            positionPrev: null,
-            anglePrev: 0,
-            parent: null,
-            axes: null,
-            area: 0,
-            mass: 0,
-            inertia: 0,
-            deltaTime: 1000 / 60,
-            _original: null
-        };
+    // Initialise fields in a stable order. Copying this many properties onto
+    // an empty instance makes V8 use slower dictionary lookups during updates.
+    id = Common.nextId();
+    type = 'body';
+    label = 'Body';
+    parts = [];
+    plugin = {};
+    angle = 0;
+    vertices = Vertices.fromPath('L 0 0 L 40 0 L 40 40 L 0 40');
+    position = { x: 0, y: 0 };
+    force = { x: 0, y: 0 };
+    torque = 0;
+    positionImpulse = { x: 0, y: 0 };
+    constraintImpulse = { x: 0, y: 0, angle: 0 };
+    totalContacts = 0;
+    speed = 0;
+    angularSpeed = 0;
+    velocity = { x: 0, y: 0 };
+    angularVelocity = 0;
+    isSensor = false;
+    isStatic = false;
+    isSleeping = false;
+    motion = 0;
+    sleepThreshold = 60;
+    density = 0.001;
+    restitution = 0;
+    friction = 0.1;
+    frictionStatic = 0.5;
+    frictionAir = 0.01;
+    collisionFilter = {
+        category: 0x0001,
+        mask: 0xFFFFFFFF,
+        group: 0
+    };
+    slop = 0.05;
+    timeScale = 1;
+    render = {
+        visible: true,
+        opacity: 1,
+        strokeStyle: null,
+        fillStyle: null,
+        lineWidth: null,
+        sprite: {
+            xScale: 1,
+            yScale: 1,
+            xOffset: 0,
+            yOffset: 0
+        }
+    };
+    events = null;
+    bounds = null;
+    chamfer = null;
+    circleRadius = 0;
+    positionPrev = null;
+    anglePrev = 0;
+    parent = null;
+    axes = null;
+    area = 0;
+    mass = 0;
+    inertia = 0;
+    deltaTime = 1000 / 60;
+    _original = null;
 
-        Object.assign(this, Common.extend(defaults, options));
+    constructor(options = {}) {
+        Common.extend(this, options);
 
         Body._initProperties(this, options);
     }
@@ -149,6 +140,10 @@ class Body {
     static _initProperties(body, options) {
         options = options || {};
 
+        // Compute the dynamic state before freezing it.
+        const isStatic = body.isStatic;
+        body.isStatic = false;
+
         // init required properties (order is important)
         Body.set(body, {
             bounds: body.bounds || Bounds.create(body.vertices),
@@ -156,7 +151,6 @@ class Body {
             anglePrev: body.anglePrev || body.angle,
             vertices: body.vertices,
             parts: body.parts || [body],
-            isStatic: body.isStatic,
             isSleeping: body.isSleeping,
             parent: body.parent || body
         });
@@ -172,6 +166,8 @@ class Body {
             mass: options.mass || body.mass,
             inertia: options.inertia || body.inertia
         });
+
+        if (isStatic) Body.setStatic(body, true);
 
         // render properties
         const defaultFillStyle = (body.isStatic ? '#14151f' : Common.choose(['#f19648', '#f5d259', '#f55a3c', '#063e7b', '#ececd1'])),
@@ -410,16 +406,24 @@ class Body {
         body.parts.push(body);
         body.parent = body;
 
+        // Rebuild the mass from dynamic parts, then freeze the new assembly
+        // as a unit. Detached parts keep their previous state.
+        const isStatic = body.isStatic;
+        if (isStatic) Body.setStatic(body, false);
+
         for (i = 0; i < parts.length; i++) {
             const part = parts[i];
             if (part !== body) {
+                if (part.isStatic) Body.setStatic(part, false);
                 part.parent = body;
                 body.parts.push(part);
             }
         }
 
-        if (body.parts.length === 1)
+        if (body.parts.length === 1) {
+            if (isStatic) Body.setStatic(body, true);
             return;
+        }
 
         autoHull = autoHull ?? true;
 
@@ -436,7 +440,7 @@ class Body {
                 hullCentre = Vertices.centre(hull);
 
             Body.setVertices(body, hull);
-            Vertices.translate(body.vertices, hullCentre);
+            Vertices.translate(body.vertices, Vector.sub(hullCentre, body.position));
         }
 
         // sum the properties of all compound parts of the parent body
@@ -452,6 +456,7 @@ class Body {
         Body.setMass(body, total.mass);
         Body.setInertia(body, total.inertia);
         Body.setPosition(body, total.centre);
+        if (isStatic) Body.setStatic(body, true);
     }
 
     /**
@@ -690,6 +695,10 @@ class Body {
     static scale(body, scaleX, scaleY, point) {
         let totalArea = 0;
 
+        // Resize the mass and inertia that setStatic(false) will restore.
+        const isStatic = body.isStatic;
+        if (isStatic) Body.setStatic(body, false);
+
         point = point || body.position;
 
         for (let i = 0; i < body.parts.length; i++) {
@@ -724,11 +733,11 @@ class Body {
         if (body.parts.length > 1) {
             body.area = totalArea;
 
-            if (!body.isStatic) {
-                Body.setMass(body, body.density * totalArea);
-                Body.setInertia(body, Body._totalProperties(body).inertia);
-            }
+            Body.setMass(body, body.density * totalArea);
+            Body.setInertia(body, Body._totalProperties(body).inertia);
         }
+
+        if (isStatic) Body.setStatic(body, true);
 
         // handle circles
         if (body.circleRadius) {

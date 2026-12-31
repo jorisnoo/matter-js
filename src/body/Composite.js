@@ -228,7 +228,8 @@ class Composite {
      * @return {composite} The original composite with the composite removed
      */
     static removeCompositeAt(composite, position) {
-        composite.composites.splice(position, 1);
+        const [removed] = composite.composites.splice(position, 1);
+        if (removed?.parent === composite) removed.parent = null;
         Composite.setModified(composite, true, true, false);
         return composite;
     }
@@ -362,6 +363,9 @@ class Composite {
         }
 
         composite.constraints.length = 0;
+        for (const child of composite.composites) {
+            if (child.parent === composite) child.parent = null;
+        }
         composite.composites.length = 0;
 
         Composite.setModified(composite, true, true, false);
