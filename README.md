@@ -119,7 +119,7 @@ See how others are using matter.js physics
 Install the tagged fork rather than the upstream npm package:
 
 ```sh
-npm install github:jorisnoo/matter-js#1.1.2
+npm install github:jorisnoo/matter-js#1.2.0
 ```
 
 ```js
@@ -137,9 +137,9 @@ serializer.resolver = new Resurrect.NamespaceResolver(Matter);
 const world = serializer.resurrect(serializer.stringify(engine.world));
 ```
 
-### Collision response in the development branch
+### Collision response
 
-The default solver is `classic`. For scenes with tall stacks, try the `stiff` solver from [the upstream proposal](https://github.com/liabru/matter-js/pull/1358). It reduces overlap at the same iteration count. Compare resting positions, friction and bouncing in your scene before switching.
+The default solver is `classic`. For scenes with tall stacks, try the `stiff` solver from [the upstream proposal](https://github.com/liabru/matter-js/pull/1358). It can reduce overlap at the same iteration count, especially in stacks. Compare resting positions, friction and bouncing in your scene before switching.
 
 ```js
 import { Engine } from 'matter-js';
