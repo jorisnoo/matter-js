@@ -52,10 +52,11 @@ export function applyReferenceCorrections(Matter, name) {
             if (!r) return [v];
             const a = normals.at(i - 1), b = normals[i];
             const bisector = Vector.normalise(Vector.mult(Vector.add(a, b), 0.5));
-            const centre = Vector.sub(v, Vector.mult(bisector, Math.sqrt(2 * r ** 2)));
+            const turn = Math.acos(Common.clamp(Vector.dot(a, b), -1, 1));
+            const centre = Vector.sub(v, Vector.mult(bisector, r / Math.cos(turn / 2)));
             const q = Common.clamp(quality === -1 ? r ** 0.32 * 1.75 : quality, min, max);
             const n = Math.ceil(q % 2 === 1 ? q + 1 : q);
-            const step = Math.acos(Common.clamp(Vector.dot(a, b), -1, 1)) / n;
+            const step = turn / n;
             const axis = Vector.mult(a, r / Math.cos(step / 2));
             return Array.from({ length: n }, (_, j) =>
                 Vector.add(centre, Vector.rotate(axis, (j + 0.5) * step)));

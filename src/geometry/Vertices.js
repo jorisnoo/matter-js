@@ -270,7 +270,7 @@ class Vertices {
      * The radius parameter is a single number or an array to specify the radius for each vertex.
      * @method chamfer
      * @param {vertices} vertices
-     * @param {number[]} radius
+     * @param {number|number[]} radius
      * @param {number} quality
      * @param {number} qualityMin
      * @param {number} qualityMax
@@ -279,38 +279,42 @@ class Vertices {
         qualityMin = qualityMin || 2;
         qualityMax = qualityMax || 14;
 
-        if (typeof radius === 'number') {
-            radius = [radius];
-        } else {
-            radius = radius || [8];
-        }
+        const radii = typeof radius === 'number' ? [radius] : radius;
+        const edges = vertices.map((vertex, i) => {
+            const next = vertices[(i + 1) % vertices.length];
+            const normal = { x: next.y - vertex.y, y: vertex.x - next.x };
+            return { length: Vector.magnitude(normal), normal: Vector.normalise(normal) };
+        });
+
+        // At each corner, the tangent point is r * tan(turn / 2) along
+        // each edge. Only shrink radii where two corners compete for space.
+        const corners = edges.map((edge, i) => {
+            const dot = Vector.dot(edges.at(i - 1).normal, edge.normal);
+            const turn = Math.acos(Common.clamp(dot, -1, 1));
+            const r = Math.max(0, radii?.[i] ?? radii?.at(-1) ?? 8);
+            return { turn, radius: r, inset: r * Math.tan(turn / 2) };
+        });
+        const scales = edges.map((edge, i) => {
+            const used = corners[i].inset + corners[(i + 1) % corners.length].inset;
+            return used > edge.length ? edge.length / used : 1;
+        });
 
         const newVertices = [];
-
         for (let i = 0; i < vertices.length; i++) {
-            const prevVertex = vertices[i - 1 >= 0 ? i - 1 : vertices.length - 1],
-                vertex = vertices[i],
-                nextVertex = vertices[(i + 1) % vertices.length],
-                currentRadius = radius[i < radius.length ? i : radius.length - 1];
+            const vertex = vertices[i],
+                alpha = corners[i].turn,
+                currentRadius = corners[i].radius * Math.min(scales.at(i - 1), scales[i]);
 
-            if (currentRadius === 0) {
+            if (!currentRadius || !alpha) {
                 newVertices.push(vertex);
                 continue;
             }
 
-            const prevNormal = Vector.normalise({
-                x: vertex.y - prevVertex.y,
-                y: prevVertex.x - vertex.x
-            });
-
-            const nextNormal = Vector.normalise({
-                x: nextVertex.y - vertex.y,
-                y: vertex.x - nextVertex.x
-            });
-
-            const diagonalRadius = Math.sqrt(2 * Math.pow(currentRadius, 2)),
-                midNormal = Vector.normalise(Vector.mult(Vector.add(prevNormal, nextNormal), 0.5)),
-                scaledVertex = Vector.sub(vertex, Vector.mult(midNormal, diagonalRadius));
+            // The centre is one radius from both edges, including at
+            // acute and obtuse corners of triangles and trapezoids.
+            const prevNormal = edges.at(i - 1).normal,
+                midNormal = Vector.normalise(Vector.add(prevNormal, edges[i].normal)),
+                scaledVertex = Vector.sub(vertex, Vector.mult(midNormal, currentRadius / Math.cos(alpha / 2)));
 
             let precision = quality;
 
@@ -329,8 +333,7 @@ class Vertices {
             // samples. Intersect successive tangents so both ends lie on the
             // straight edges, without duplicate vertices on half-height pills.
             precision = Math.ceil(precision);
-            const alpha = Math.acos(Common.clamp(Vector.dot(prevNormal, nextNormal), -1, 1)),
-                theta = alpha / precision,
+            const theta = alpha / precision,
                 radiusVector = Vector.mult(prevNormal, currentRadius / Math.cos(theta / 2));
 
             for (let j = 0; j < precision; j++) {

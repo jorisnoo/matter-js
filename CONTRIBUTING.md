@@ -34,6 +34,8 @@ All contributions should pass when running the commands
 
 `npm test` includes a [comparison report](https://github.com/liabru/matter-js/pull/794) against `matter-js-upstream` 0.20.0 with three corrections in [test/Reference.js](test/Reference.js). These cover [compound inertia](https://github.com/liabru/matter-js/pull/1357), [sleeping stacks after removal](https://github.com/liabru/matter-js/pull/1364) and [rounded corners](https://github.com/liabru/matter-js/pull/1370). They run on an independent instance of the npm package. Any difference in the compared examples fails the suite.
 
+The corner reference uses each polygon's actual angle to position the arc. The examples use radii that fit their edges. [Chamfer.spec.js](test/Chamfer.spec.js) also checks oversized corners, convexity and alignment against the original edges.
+
 Test options are set with environment variables, e.g. `MATTER_TEST_EXAMPLES=stack,car npm test` to run specific examples, or `MATTER_TEST_COMPARE=false npm test` to skip the upstream comparison.
 
 To measure the optional stiff solver against the adjusted upstream reference, run

@@ -1246,7 +1246,7 @@ var Vertices = class Vertices {
 	* The radius parameter is a single number or an array to specify the radius for each vertex.
 	* @method chamfer
 	* @param {vertices} vertices
-	* @param {number[]} radius
+	* @param {number|number[]} radius
 	* @param {number} quality
 	* @param {number} qualityMin
 	* @param {number} qualityMax
@@ -1254,35 +1254,50 @@ var Vertices = class Vertices {
 	static chamfer(vertices, radius, quality = -1, qualityMin, qualityMax) {
 		qualityMin = qualityMin || 2;
 		qualityMax = qualityMax || 14;
-		if (typeof radius === "number") radius = [radius];
-		else radius = radius || [8];
+		const radii = typeof radius === "number" ? [radius] : radius;
+		const edges = vertices.map((vertex, i) => {
+			const next = vertices[(i + 1) % vertices.length];
+			const normal = {
+				x: next.y - vertex.y,
+				y: vertex.x - next.x
+			};
+			return {
+				length: Vector.magnitude(normal),
+				normal: Vector.normalise(normal)
+			};
+		});
+		const corners = edges.map((edge, i) => {
+			const dot = Vector.dot(edges.at(i - 1).normal, edge.normal);
+			const turn = Math.acos(Common.clamp(dot, -1, 1));
+			const r = Math.max(0, radii?.[i] ?? radii?.at(-1) ?? 8);
+			return {
+				turn,
+				radius: r,
+				inset: r * Math.tan(turn / 2)
+			};
+		});
+		const scales = edges.map((edge, i) => {
+			const used = corners[i].inset + corners[(i + 1) % corners.length].inset;
+			return used > edge.length ? edge.length / used : 1;
+		});
 		const newVertices = [];
 		for (let i = 0; i < vertices.length; i++) {
-			const prevVertex = vertices[i - 1 >= 0 ? i - 1 : vertices.length - 1];
 			const vertex = vertices[i];
-			const nextVertex = vertices[(i + 1) % vertices.length];
-			const currentRadius = radius[i < radius.length ? i : radius.length - 1];
-			if (currentRadius === 0) {
+			const alpha = corners[i].turn;
+			const currentRadius = corners[i].radius * Math.min(scales.at(i - 1), scales[i]);
+			if (!currentRadius || !alpha) {
 				newVertices.push(vertex);
 				continue;
 			}
-			const prevNormal = Vector.normalise({
-				x: vertex.y - prevVertex.y,
-				y: prevVertex.x - vertex.x
-			});
-			const nextNormal = Vector.normalise({
-				x: nextVertex.y - vertex.y,
-				y: vertex.x - nextVertex.x
-			});
-			const diagonalRadius = Math.sqrt(2 * Math.pow(currentRadius, 2));
-			const midNormal = Vector.normalise(Vector.mult(Vector.add(prevNormal, nextNormal), .5));
-			const scaledVertex = Vector.sub(vertex, Vector.mult(midNormal, diagonalRadius));
+			const prevNormal = edges.at(i - 1).normal;
+			const midNormal = Vector.normalise(Vector.add(prevNormal, edges[i].normal));
+			const scaledVertex = Vector.sub(vertex, Vector.mult(midNormal, currentRadius / Math.cos(alpha / 2)));
 			let precision = quality;
 			if (quality === -1) precision = Math.pow(currentRadius, .32) * 1.75;
 			precision = Common.clamp(precision, qualityMin, qualityMax);
 			if (precision % 2 === 1) precision += 1;
 			precision = Math.ceil(precision);
-			const theta = Math.acos(Common.clamp(Vector.dot(prevNormal, nextNormal), -1, 1)) / precision;
+			const theta = alpha / precision;
 			const radiusVector = Vector.mult(prevNormal, currentRadius / Math.cos(theta / 2));
 			for (let j = 0; j < precision; j++) newVertices.push(Vector.add(Vector.rotate(radiusVector, theta * (j + .5)), scaledVertex));
 		}
