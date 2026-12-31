@@ -54,6 +54,46 @@ class Sleeping {
         }
     }
 
+    // Sleeping contacts remain in the pair list even when marked inactive.
+    // Compare object identities so moving a body between composites is harmless.
+    static _wakeAfterRemoval(bodies, pairs) {
+        const remaining = new Set(bodies);
+        const pending = new Set();
+
+        for (const pair of pairs) {
+            if (pair.isSensor) continue;
+            const { parentA, parentB } = pair.collision;
+            const a = remaining.has(parentA), b = remaining.has(parentB);
+            if (a === b) continue;
+            const neighbour = a ? parentA : parentB;
+            if (neighbour.isSleeping && !neighbour.isStatic) pending.add(neighbour);
+        }
+
+        if (!pending.size) return;
+
+        // Traverse only sleeping dynamic contacts. A shared floor must not
+        // carry a wake-up from one resting stack to the next.
+        const contacts = new Map();
+        const connect = (body, neighbour) => {
+            if (!contacts.has(body)) contacts.set(body, []);
+            contacts.get(body).push(neighbour);
+        };
+        for (const pair of pairs) {
+            const { parentA, parentB } = pair.collision;
+            if (pair.isSensor || parentA.isStatic || parentB.isStatic
+                || !parentA.isSleeping || !parentB.isSleeping
+                || !remaining.has(parentA) || !remaining.has(parentB)) continue;
+            connect(parentA, parentB);
+            connect(parentB, parentA);
+        }
+
+        // Set iteration visits newly queued neighbours once, including in cycles.
+        for (const body of pending) {
+            Sleeping.set(body, false);
+            for (const neighbour of contacts.get(body) || []) pending.add(neighbour);
+        }
+    }
+
     /**
      * Given a set of colliding pairs, wakes the sleeping bodies involved.
      * @method afterCollisions

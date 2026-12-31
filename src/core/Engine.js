@@ -135,6 +135,11 @@ class Engine {
 
             // reset all composite modified flags
             Composite.setModified(world, false, false, true);
+
+            // Only the previous step still knows which bodies the removed ones supported.
+            if (engine.enableSleeping && pairs.list.length) {
+                Sleeping._wakeAfterRemoval(allBodies, pairs.list);
+            }
         }
 
         // update sleeping if enabled
