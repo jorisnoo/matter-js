@@ -557,6 +557,21 @@ test('unrelated buttons and fingers cannot move or end an active drag', () => {
         expect(mouse.button).toBe(-1);
         expect(mouse.mouseupPosition).toEqual({ x: 15, y: 10 });
 
+        send(canvas, 'touchstart', { changedTouches: [point] });
+        send(canvas, 'touchstart', { changedTouches: [other] });
+        send(canvas, 'touchend', { changedTouches: [point] });
+        send(canvas, 'touchmove', { changedTouches: [other] });
+        expect(mouse.button).toBe(-1);
+        expect(mouse.position).toEqual({ x: 5, y: 10 });
+
+        send(canvas, 'touchstart', { changedTouches: [point] });
+        send(win, 'blur');
+        send(canvas, 'touchmove', { changedTouches: [other] });
+        expect(mouse.button).toBe(-1);
+        send(canvas, 'touchmove', { changedTouches: [point] });
+        expect(mouse.button).toBe(0);
+        send(canvas, 'touchend', { changedTouches: [point] });
+
         send(canvas, 'mousedown', { button: 0, ...point });
         send(canvas, 'touchcancel', { changedTouches: [point] });
         send(win, 'mouseup', { button: 1, ...other });

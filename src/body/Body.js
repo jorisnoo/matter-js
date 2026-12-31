@@ -140,13 +140,9 @@ class Body {
     static _initProperties(body, options) {
         options = options || {};
 
-        // Compute the dynamic state before freezing it, including any parts
-        // that were themselves created static.
+        // Compute the dynamic state before freezing it.
         const isStatic = body.isStatic;
         body.isStatic = false;
-        for (const part of body.parts || []) {
-            if (part.isStatic) Body.setStatic(part, false);
-        }
 
         // init required properties (order is important)
         Body.set(body, {
@@ -410,16 +406,24 @@ class Body {
         body.parts.push(body);
         body.parent = body;
 
+        // Rebuild the mass from dynamic parts, then freeze the new assembly
+        // as a unit. Detached parts keep their previous state.
+        const isStatic = body.isStatic;
+        if (isStatic) Body.setStatic(body, false);
+
         for (i = 0; i < parts.length; i++) {
             const part = parts[i];
             if (part !== body) {
+                if (part.isStatic) Body.setStatic(part, false);
                 part.parent = body;
                 body.parts.push(part);
             }
         }
 
-        if (body.parts.length === 1)
+        if (body.parts.length === 1) {
+            if (isStatic) Body.setStatic(body, true);
             return;
+        }
 
         autoHull = autoHull ?? true;
 
@@ -452,6 +456,7 @@ class Body {
         Body.setMass(body, total.mass);
         Body.setInertia(body, total.inertia);
         Body.setPosition(body, total.centre);
+        if (isStatic) Body.setStatic(body, true);
     }
 
     /**

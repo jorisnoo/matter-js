@@ -4,7 +4,7 @@
 
 - Speed up simulation in Chromium and Node.js by initialising body fields directly.
 - Restore mass, inertia and material settings when releasing a body created static. Frozen bodies also keep the correct mass and inertia after resizing.
-- Keep collision bounds around the parts when rebuilding a compound body away from the origin.
+- Keep collision bounds around the parts when rebuilding a compound body away from the origin. Replacing parts on a frozen body also updates the mass and inertia it will have when released.
 - Detach removed composites from their former parents. Removing an event handler before the first subscription is now safe.
 - Keep dragging with the original finger or mouse button when another touch ends or a different button is released.
 
