@@ -528,3 +528,46 @@ test('Body.scale and Composite.scale preserve compound rotational inertia and ha
     expect(staticCompound.inertia).toBe(Infinity);
     expect(staticCompound.inverseInertia).toBe(0);
 });
+
+test('unrelated buttons and fingers cannot move or end an active drag', () => {
+    const win = Object.assign(new EventTarget(), { pageXOffset: 0, pageYOffset: 0 });
+    const canvas = Object.assign(new EventTarget(), {
+        getAttribute: () => null, getBoundingClientRect: () => ({ left: 0, top: 0 }),
+        clientWidth: 400, clientHeight: 400
+    });
+    vi.stubGlobal('document', { documentElement: {} });
+    vi.stubGlobal('window', win);
+
+    try {
+        const mouse = Mouse.create(canvas);
+        const point = { pageX: 5, pageY: 10, identifier: 0 };
+        const other = { pageX: 100, pageY: 200, identifier: 3 };
+        const send = (target, type, detail) => target.dispatchEvent(Object.assign(new Event(type), detail));
+        send(canvas, 'touchstart', { changedTouches: [point] });
+        Mouse.clearSourceEvents(mouse);
+        send(canvas, 'touchstart', { changedTouches: [other] });
+        send(canvas, 'touchmove', { changedTouches: [other] });
+        send(canvas, 'touchcancel', { changedTouches: [other] });
+        send(win, 'mouseup', { button: 0, ...other });
+        mouse.mousemove({ ...other, isTrusted: true, buttons: 0 });
+        expect(mouse.button).toBe(0);
+        expect(mouse.position).toEqual({ x: 5, y: 10 });
+        expect(mouse.sourceEvents.mouseup).toBeNull();
+        send(canvas, 'touchend', { changedTouches: [other, { ...point, pageX: 15 }] });
+        expect(mouse.button).toBe(-1);
+        expect(mouse.mouseupPosition).toEqual({ x: 15, y: 10 });
+
+        send(canvas, 'mousedown', { button: 0, ...point });
+        send(canvas, 'touchcancel', { changedTouches: [point] });
+        send(win, 'mouseup', { button: 1, ...other });
+        expect(mouse.button).toBe(0);
+        send(win, 'mouseup', { button: 0, ...point });
+        expect(mouse.button).toBe(-1);
+
+        send(canvas, 'mousedown', { button: 0, ...point });
+        mouse.mousemove({ ...point, isTrusted: true, buttons: 2 });
+        expect(mouse.button).toBe(-1);
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});

@@ -1,4 +1,4 @@
-/*! matter-js 1.1.1 by @liabru
+/*! matter-js 1.1.2 by @liabru
  * http://brm.io/matter-js/
  * License MIT
  *
@@ -672,7 +672,7 @@ var Matter = class Matter {
 	* @readOnly
 	* @type {String}
 	*/
-	static version = "1.1.1";
+	static version = "1.1.2";
 	/**
 	* A list of plugin dependencies to be installed. These are normally set and installed through `Matter.use`.
 	* Alternatively you may set `Matter.uses` manually and install them by calling `Plugin.use(Matter)`.
@@ -1395,6 +1395,7 @@ var Events = class {
 			object.events = {};
 			return;
 		}
+		if (!object.events) return;
 		if (typeof eventNames === "function") {
 			callback = eventNames;
 			eventNames = Object.keys(object.events).join(" ");
@@ -1642,95 +1643,84 @@ var Body = class Body {
 	static _nextNonCollidingGroupId = -1;
 	static _nextCategory = 1;
 	static _baseDelta = 1e3 / 60;
-	/**
-	* Creates a new rigid body model. The options parameter is an object that specifies any properties you wish to override the defaults.
-	* All properties have default values, and many are pre-calculated automatically based on other properties.
-	* Vertices must be specified in clockwise order.
-	* See the properties section below for detailed information on what you can pass via the `options` object.
-	* @method create
-	* @param {} options
-	* @return {body} body
-	*/
+	id = Common.nextId();
+	type = "body";
+	label = "Body";
+	parts = [];
+	plugin = {};
+	angle = 0;
+	vertices = Vertices.fromPath("L 0 0 L 40 0 L 40 40 L 0 40");
+	position = {
+		x: 0,
+		y: 0
+	};
+	force = {
+		x: 0,
+		y: 0
+	};
+	torque = 0;
+	positionImpulse = {
+		x: 0,
+		y: 0
+	};
+	constraintImpulse = {
+		x: 0,
+		y: 0,
+		angle: 0
+	};
+	totalContacts = 0;
+	speed = 0;
+	angularSpeed = 0;
+	velocity = {
+		x: 0,
+		y: 0
+	};
+	angularVelocity = 0;
+	isSensor = false;
+	isStatic = false;
+	isSleeping = false;
+	motion = 0;
+	sleepThreshold = 60;
+	density = .001;
+	restitution = 0;
+	friction = .1;
+	frictionStatic = .5;
+	frictionAir = .01;
+	collisionFilter = {
+		category: 1,
+		mask: 4294967295,
+		group: 0
+	};
+	slop = .05;
+	timeScale = 1;
+	render = {
+		visible: true,
+		opacity: 1,
+		strokeStyle: null,
+		fillStyle: null,
+		lineWidth: null,
+		sprite: {
+			xScale: 1,
+			yScale: 1,
+			xOffset: 0,
+			yOffset: 0
+		}
+	};
+	events = null;
+	bounds = null;
+	chamfer = null;
+	circleRadius = 0;
+	positionPrev = null;
+	anglePrev = 0;
+	parent = null;
+	axes = null;
+	area = 0;
+	mass = 0;
+	inertia = 0;
+	deltaTime = 1e3 / 60;
+	_original = null;
 	constructor(options = {}) {
-		const defaults = {
-			id: Common.nextId(),
-			type: "body",
-			label: "Body",
-			parts: [],
-			plugin: {},
-			angle: 0,
-			vertices: Vertices.fromPath("L 0 0 L 40 0 L 40 40 L 0 40"),
-			position: {
-				x: 0,
-				y: 0
-			},
-			force: {
-				x: 0,
-				y: 0
-			},
-			torque: 0,
-			positionImpulse: {
-				x: 0,
-				y: 0
-			},
-			constraintImpulse: {
-				x: 0,
-				y: 0,
-				angle: 0
-			},
-			totalContacts: 0,
-			speed: 0,
-			angularSpeed: 0,
-			velocity: {
-				x: 0,
-				y: 0
-			},
-			angularVelocity: 0,
-			isSensor: false,
-			isStatic: false,
-			isSleeping: false,
-			motion: 0,
-			sleepThreshold: 60,
-			density: .001,
-			restitution: 0,
-			friction: .1,
-			frictionStatic: .5,
-			frictionAir: .01,
-			collisionFilter: {
-				category: 1,
-				mask: 4294967295,
-				group: 0
-			},
-			slop: .05,
-			timeScale: 1,
-			render: {
-				visible: true,
-				opacity: 1,
-				strokeStyle: null,
-				fillStyle: null,
-				lineWidth: null,
-				sprite: {
-					xScale: 1,
-					yScale: 1,
-					xOffset: 0,
-					yOffset: 0
-				}
-			},
-			events: null,
-			bounds: null,
-			chamfer: null,
-			circleRadius: 0,
-			positionPrev: null,
-			anglePrev: 0,
-			parent: null,
-			axes: null,
-			area: 0,
-			mass: 0,
-			inertia: 0,
-			deltaTime: 1e3 / 60,
-			_original: null
-		};
-		Object.assign(this, Common.extend(defaults, options));
+		Common.extend(this, options);
 		Body._initProperties(this, options);
 	}
 	/**
@@ -1776,13 +1766,15 @@ var Body = class Body {
 	*/
 	static _initProperties(body, options) {
 		options = options || {};
+		const isStatic = body.isStatic;
+		body.isStatic = false;
+		for (const part of body.parts || []) if (part.isStatic) Body.setStatic(part, false);
 		Body.set(body, {
 			bounds: body.bounds || Bounds.create(body.vertices),
 			positionPrev: body.positionPrev || Vector.clone(body.position),
 			anglePrev: body.anglePrev || body.angle,
 			vertices: body.vertices,
 			parts: body.parts || [body],
-			isStatic: body.isStatic,
 			isSleeping: body.isSleeping,
 			parent: body.parent || body
 		});
@@ -1795,6 +1787,7 @@ var Body = class Body {
 			mass: options.mass || body.mass,
 			inertia: options.inertia || body.inertia
 		});
+		if (isStatic) Body.setStatic(body, true);
 		const defaultFillStyle = body.isStatic ? "#14151f" : Common.choose([
 			"#f19648",
 			"#f5d259",
@@ -2015,7 +2008,7 @@ var Body = class Body {
 			const hull = Vertices.hull(vertices);
 			const hullCentre = Vertices.centre(hull);
 			Body.setVertices(body, hull);
-			Vertices.translate(body.vertices, hullCentre);
+			Vertices.translate(body.vertices, Vector.sub(hullCentre, body.position));
 		}
 		const total = Body._totalProperties(body);
 		body.area = total.area;
@@ -2238,6 +2231,8 @@ var Body = class Body {
 	*/
 	static scale(body, scaleX, scaleY, point) {
 		let totalArea = 0;
+		const isStatic = body.isStatic;
+		if (isStatic) Body.setStatic(body, false);
 		point = point || body.position;
 		for (let i = 0; i < body.parts.length; i++) {
 			const part = body.parts[i];
@@ -2261,11 +2256,10 @@ var Body = class Body {
 		}
 		if (body.parts.length > 1) {
 			body.area = totalArea;
-			if (!body.isStatic) {
-				Body.setMass(body, body.density * totalArea);
-				Body.setInertia(body, Body._totalProperties(body).inertia);
-			}
+			Body.setMass(body, body.density * totalArea);
+			Body.setInertia(body, Body._totalProperties(body).inertia);
 		}
+		if (isStatic) Body.setStatic(body, true);
 		if (body.circleRadius) {
 			if (scaleX === scaleY) body.circleRadius *= scaleX;
 			else body.circleRadius = null;
@@ -3182,7 +3176,8 @@ var Composite = class Composite {
 	* @return {composite} The original composite with the composite removed
 	*/
 	static removeCompositeAt(composite, position) {
-		composite.composites.splice(position, 1);
+		const [removed] = composite.composites.splice(position, 1);
+		if (removed?.parent === composite) removed.parent = null;
 		Composite.setModified(composite, true, true, false);
 		return composite;
 	}
@@ -3284,6 +3279,7 @@ var Composite = class Composite {
 		if (keepStatic) composite.bodies = composite.bodies.filter((body) => body.isStatic);
 		else composite.bodies.length = 0;
 		composite.constraints.length = 0;
+		for (const child of composite.composites) if (child.parent === composite) child.parent = null;
 		composite.composites.length = 0;
 		Composite.setModified(composite, true, true, false);
 		return composite;
@@ -4645,6 +4641,10 @@ var Engine = class Engine {
 * @class Mouse
 */
 var _releaseListeners = /* @__PURE__ */ new WeakMap();
+var activeTouch = (mouse, touches) => {
+	if (mouse.button === -1) return touches[0];
+	for (const touch of touches) if ((touch.identifier ?? 0) === mouse._touchId) return touch;
+};
 var Mouse = class Mouse {
 	/**
 	* Creates a mouse input.
@@ -4679,6 +4679,7 @@ var Mouse = class Mouse {
 		};
 		this.wheelDelta = 0;
 		this.button = -1;
+		this._touchId = null;
 		this.sourceEvents = {
 			mousemove: null,
 			mousedown: null,
@@ -4687,15 +4688,19 @@ var Mouse = class Mouse {
 		};
 		const mouse = this;
 		this.mousemove = function(event) {
-			const position = Mouse._getRelativeMousePosition(event, mouse.element, mouse.pixelRatio);
-			if (event.changedTouches) {
+			const touches = event.changedTouches;
+			const touch = touches && activeTouch(mouse, touches);
+			if (touches ? !touch : mouse._touchId !== null) return;
+			if (touch) {
 				mouse.button = 0;
+				mouse._touchId = touch.identifier ?? 0;
 				if (event.cancelable !== false) event.preventDefault();
 				Mouse._watchRelease(mouse);
-			} else if (mouse.button !== -1 && event.isTrusted && event.buttons === 0) {
+			} else if (mouse.button !== -1 && event.isTrusted && typeof event.buttons === "number" && (event.buttons === 0 || mouse.button === 0 && !(event.buttons & 1))) {
 				mouse.button = -1;
 				Mouse._unwatchRelease(mouse);
 			}
+			const position = Mouse._getRelativeMousePosition(touch || event, mouse.element, mouse.pixelRatio);
 			mouse.absolute.x = position.x;
 			mouse.absolute.y = position.y;
 			mouse.position.x = mouse.absolute.x * mouse.scale.x + mouse.offset.x;
@@ -4703,11 +4708,18 @@ var Mouse = class Mouse {
 			mouse.sourceEvents.mousemove = event;
 		};
 		this.mousedown = function(event) {
-			const position = Mouse._getRelativeMousePosition(event, mouse.element, mouse.pixelRatio);
-			if (event.changedTouches) {
+			if (mouse.button === 0 || mouse.button !== -1 && event.changedTouches) return;
+			if (event.changedTouches?.length === 0) return;
+			const touch = event.changedTouches?.[0];
+			const position = Mouse._getRelativeMousePosition(touch || event, mouse.element, mouse.pixelRatio);
+			if (touch) {
 				mouse.button = 0;
+				mouse._touchId = touch.identifier ?? 0;
 				if (event.cancelable !== false) event.preventDefault();
-			} else mouse.button = event.button;
+			} else {
+				mouse._touchId = null;
+				mouse.button = event.button;
+			}
 			Mouse._watchRelease(mouse);
 			mouse.absolute.x = position.x;
 			mouse.absolute.y = position.y;
@@ -4719,11 +4731,15 @@ var Mouse = class Mouse {
 		};
 		this.mouseup = function(event) {
 			const touches = event.changedTouches;
+			const touch = touches && activeTouch(mouse, touches);
+			if (touches) {
+				if (mouse._touchId === null || touches.length && !touch) return;
+			} else if (mouse._touchId !== null || mouse.button !== -1 && event.button !== mouse.button) return;
 			if (touches && event.cancelable !== false) event.preventDefault();
 			mouse.button = -1;
 			Mouse._unwatchRelease(mouse);
 			if (touches ? touches.length > 0 : typeof event.pageX === "number" && typeof event.pageY === "number") {
-				const position = Mouse._getRelativeMousePosition(event, mouse.element, mouse.pixelRatio);
+				const position = Mouse._getRelativeMousePosition(touch || event, mouse.element, mouse.pixelRatio);
 				mouse.absolute.x = position.x;
 				mouse.absolute.y = position.y;
 				mouse.position.x = mouse.absolute.x * mouse.scale.x + mouse.offset.x;
@@ -4793,11 +4809,11 @@ var Mouse = class Mouse {
 		const target = element.ownerDocument && element.ownerDocument.defaultView || (typeof window !== "undefined" ? window : null);
 		const current = _releaseListeners.get(mouse);
 		if (current && current.target === target) return;
-		Mouse._unwatchRelease(mouse);
+		if (current) Mouse._unwatchRelease(mouse);
 		if (!target || typeof target.addEventListener !== "function") return;
 		const mouseup = function(event) {
-			Mouse._unwatchRelease(mouse);
-			if (mouse.button !== -1) mouse.mouseup(event);
+			if (mouse.button === -1) Mouse._unwatchRelease(mouse);
+			else if (mouse._touchId === null && event.button === mouse.button) mouse.mouseup(event);
 		};
 		const blur = function() {
 			Mouse._unwatchRelease(mouse);
@@ -4818,6 +4834,7 @@ var Mouse = class Mouse {
 	* @param {mouse} mouse
 	*/
 	static _unwatchRelease(mouse) {
+		mouse._touchId = null;
 		const current = _releaseListeners.get(mouse);
 		if (current) {
 			current.target.removeEventListener("mouseup", current.mouseup);
