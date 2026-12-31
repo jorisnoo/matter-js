@@ -32,6 +32,7 @@ class Engine {
         options = options || {};
 
         const defaults = {
+            solver: 'classic',
             positionIterations: 6,
             velocityIterations: 4,
             constraintIterations: 2,
@@ -183,13 +184,15 @@ class Engine {
         }
 
         // iteratively resolve position between collisions
-        const positionDamping = Common.clamp(20 / engine.positionIterations, 0, 1);
+        const stiff = engine.solver === 'stiff';
+        const positionDamping = Common.clamp((stiff ? 6 : 20) / engine.positionIterations, 0, 1);
 
-        Resolver.preSolvePosition(pairs.list);
+        Resolver.preSolvePosition(pairs.list, stiff);
         for (i = 0; i < engine.positionIterations; i++) {
-            Resolver.solvePosition(pairs.list, delta, positionDamping);
+            Resolver.solvePosition(pairs.list, delta, positionDamping, stiff);
         }
-        Resolver.postSolvePosition(allBodies);
+        if (stiff) Resolver._updateSeparations(pairs.list);
+        Resolver.postSolvePosition(allBodies, stiff);
 
         // update all constraints (second pass)
         Constraint.preSolveAll(allBodies);
@@ -199,9 +202,9 @@ class Engine {
         Constraint.postSolveAll(allBodies);
 
         // iteratively resolve velocity between collisions
-        Resolver.preSolveVelocity(pairs.list);
+        Resolver.preSolveVelocity(pairs.list, stiff);
         for (i = 0; i < engine.velocityIterations; i++) {
-            Resolver.solveVelocity(pairs.list, delta);
+            Resolver.solveVelocity(pairs.list, delta, stiff);
         }
 
         // update body speed and velocity properties
@@ -479,6 +482,14 @@ class Engine {
 *  Properties Documentation
 *
 */
+
+/**
+ * Choose 'stiff' for less overlap in tall stacks. The classic solver preserves
+ * existing contact response. Choose the solver before starting the simulation.
+ * @property solver
+ * @type string
+ * @default 'classic'
+ */
 
 /**
  * An integer `Number` that specifies the number of position iterations to perform each update.

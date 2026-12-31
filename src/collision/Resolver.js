@@ -10,6 +10,7 @@ import Bounds from '../geometry/Bounds.js';
 
 class Resolver {
     static _restingThresh = 2;
+    static _velocityWarming = 10;
     static _restingThreshTangent = Math.sqrt(6);
     static _positionDampen = 0.9;
     static _positionWarming = 0.8;
@@ -20,8 +21,9 @@ class Resolver {
      * Prepare pairs for position solving.
      * @method preSolvePosition
      * @param {pair[]} pairs
+     * @param {boolean} [stiff=false]
      */
-    static preSolvePosition(pairs) {
+    static preSolvePosition(pairs, stiff = false) {
         let i,
             pair,
             contactCount;
@@ -31,12 +33,26 @@ class Resolver {
         for (i = 0; i < pairsLength; i++) {
             pair = pairs[i];
 
-            if (!pair.isActive)
+            if (!pair.isActive || (stiff && pair.isSensor))
                 continue;
 
-            contactCount = pair.contactCount;
+            // The stiff solver shares correction per pair, not per contact point.
+            contactCount = stiff ? 1 : pair.contactCount;
             pair.collision.parentA.totalContacts += contactCount;
             pair.collision.parentB.totalContacts += contactCount;
+        }
+    }
+
+    // The stiff solver needs the final separation as well as the estimate
+    // at the start of each iteration to limit the next velocity impulse.
+    static _updateSeparations(pairs) {
+        for (let i = 0; i < pairs.length; i++) {
+            const pair = pairs[i];
+            if (!pair.isActive || pair.isSensor) continue;
+            const { parentA, parentB, normal, depth } = pair.collision;
+            pair.separation = depth
+                + normal.x * (parentB.positionImpulse.x - parentA.positionImpulse.x)
+                + normal.y * (parentB.positionImpulse.y - parentA.positionImpulse.y);
         }
     }
 
@@ -46,8 +62,9 @@ class Resolver {
      * @param {pair[]} pairs
      * @param {number} delta
      * @param {number} [damping=1]
+     * @param {boolean} [stiff=false]
      */
-    static solvePosition(pairs, delta, damping) {
+    static solvePosition(pairs, delta, damping, stiff = false) {
         let i,
             pair,
             collision,
@@ -56,27 +73,11 @@ class Resolver {
             normal,
             contactShare,
             positionImpulse;
-        const positionDampen = Resolver._positionDampen * (damping || 1),
+        const positionDampen = (stiff ? 0.5 : Resolver._positionDampen) * (damping || 1),
             slopDampen = Common.clamp(delta / Common._baseDelta, 0, 1),
             pairsLength = pairs.length;
 
-        // find impulses required to resolve penetration
-        for (i = 0; i < pairsLength; i++) {
-            pair = pairs[i];
-
-            if (!pair.isActive || pair.isSensor)
-                continue;
-
-            collision = pair.collision;
-            bodyA = collision.parentA;
-            bodyB = collision.parentB;
-            normal = collision.normal;
-
-            // get current separation between body edges involved in collision
-            pair.separation =
-                collision.depth + normal.x * (bodyB.positionImpulse.x - bodyA.positionImpulse.x)
-                + normal.y * (bodyB.positionImpulse.y - bodyA.positionImpulse.y);
-        }
+        Resolver._updateSeparations(pairs);
 
         for (i = 0; i < pairsLength; i++) {
             pair = pairs[i];
@@ -91,7 +92,7 @@ class Resolver {
             positionImpulse = pair.separation - pair.slop * slopDampen;
 
             if (bodyA.isStatic || bodyB.isStatic)
-                positionImpulse *= 2;
+                positionImpulse *= stiff ? 3 : 2;
 
             if (!(bodyA.isStatic || bodyA.isSleeping)) {
                 contactShare = positionDampen / bodyA.totalContacts;
@@ -111,8 +112,9 @@ class Resolver {
      * Apply position resolution.
      * @method postSolvePosition
      * @param {body[]} bodies
+     * @param {boolean} [stiff=false]
      */
-    static postSolvePosition(bodies) {
+    static postSolvePosition(bodies, stiff = false) {
         const positionWarming = Resolver._positionWarming,
             bodiesLength = bodies.length,
             verticesTranslate = Vertices.translate,
@@ -125,7 +127,10 @@ class Resolver {
                 positionImpulseY = positionImpulse.y,
                 velocity = body.velocity;
 
-            // reset contact count
+            if (stiff && !body.totalContacts) {
+                positionImpulse.x = positionImpulse.y = 0;
+                continue;
+            }
             body.totalContacts = 0;
 
             if (positionImpulseX !== 0 || positionImpulseY !== 0) {
@@ -142,7 +147,13 @@ class Resolver {
                 body.positionPrev.x += positionImpulseX;
                 body.positionPrev.y += positionImpulseY;
 
-                if (positionImpulseX * velocity.x + positionImpulseY * velocity.y < 0) {
+                if (stiff) {
+                    // Use the current area so scaled bodies and older snapshots
+                    // need no additional state to warm-start the next step.
+                    const warming = 1 / (1 + 0.012 * Math.sqrt(body.area));
+                    positionImpulse.x *= warming;
+                    positionImpulse.y *= warming;
+                } else if (positionImpulseX * velocity.x + positionImpulseY * velocity.y < 0) {
                     // reset cached impulse if the body has velocity along it
                     positionImpulse.x = 0;
                     positionImpulse.y = 0;
@@ -159,8 +170,9 @@ class Resolver {
      * Prepare pairs for velocity solving.
      * @method preSolveVelocity
      * @param {pair[]} pairs
+     * @param {boolean} [stiff=false]
      */
-    static preSolveVelocity(pairs) {
+    static preSolveVelocity(pairs, stiff = false) {
         const pairsLength = pairs.length;
         let i,
             j;
@@ -183,8 +195,23 @@ class Resolver {
             for (j = 0; j < contactCount; j++) {
                 const contact = contacts[j],
                     contactVertex = contact.vertex,
-                    normalImpulse = contact.normalImpulse,
                     tangentImpulse = contact.tangentImpulse;
+                let normalImpulse = contact.normalImpulse;
+
+                if (stiff && normalImpulse !== 0) {
+                    // Reuse more of the last impulse, capped by the separation
+                    // and the effective mass of this contact to avoid overshoot.
+                    const armA = (contactVertex.x - bodyA.position.x) * normal.y
+                        - (contactVertex.y - bodyA.position.y) * normal.x;
+                    const armB = (contactVertex.x - bodyB.position.x) * normal.y
+                        - (contactVertex.y - bodyB.position.y) * normal.x;
+                    const inverseMass = pair.inverseMass + bodyA.inverseInertia * armA * armA
+                        + bodyB.inverseInertia * armB * armB;
+                    const minImpulse = -Math.max(0, pair.separation) * Resolver._velocityWarming
+                        / (contactCount * inverseMass);
+                    contact.normalImpulse = Math.max(normalImpulse, minImpulse);
+                    normalImpulse = Math.max(2 * contact.normalImpulse, minImpulse);
+                }
 
                 if (normalImpulse !== 0 || tangentImpulse !== 0) {
                     // total impulse from contact
@@ -219,12 +246,13 @@ class Resolver {
      * @method solveVelocity
      * @param {pair[]} pairs
      * @param {number} delta
+     * @param {boolean} [stiff=false]
      */
-    static solveVelocity(pairs, delta) {
+    static solveVelocity(pairs, delta, stiff = false) {
         const timeScale = delta / Common._baseDelta,
             timeScaleSquared = timeScale * timeScale,
             timeScaleCubed = timeScaleSquared * timeScale,
-            restingThresh = -Resolver._restingThresh * timeScale,
+            restingThresh = stiff ? 0 : -Resolver._restingThresh * timeScale,
             restingThreshTangent = Resolver._restingThreshTangent,
             frictionNormalMultiplier = Resolver._frictionNormalMultiplier * timeScale,
             frictionMaxStatic = Resolver._frictionMaxStatic,
@@ -313,7 +341,7 @@ class Resolver {
                 tangentImpulse *= share;
 
                 // handle high velocity and resting collisions separately
-                if (normalVelocity < restingThresh) {
+                if (normalVelocity < restingThresh && (!stiff || pair.restitution > 0)) {
                     // high normal velocity so clear cached contact normal impulse
                     contact.normalImpulse = 0;
                 } else {
@@ -323,6 +351,7 @@ class Resolver {
                     contact.normalImpulse += normalImpulse;
                     if (contact.normalImpulse > 0) contact.normalImpulse = 0;
                     normalImpulse = contact.normalImpulse - contactNormalImpulse;
+                    if (stiff) normalImpulse *= 1.5;
                 }
 
                 // handle high velocity and resting collisions separately

@@ -36,6 +36,12 @@ All contributions should pass when running the commands
 
 Test options are set with environment variables, e.g. `MATTER_TEST_EXAMPLES=stack,car npm test` to run specific examples, or `MATTER_TEST_COMPARE=false npm test` to skip the upstream comparison.
 
+To measure the optional stiff solver against the adjusted upstream reference, run
+
+    MATTER_TEST_SOLVER=stiff MATTER_TEST_COMPARE=false MATTER_TEST_UPDATES=180 npm test
+
+The solver changes trajectories, so this run reports differences and checks for non-finite motion. Keep the default `npm test` as the strict comparison. The overlap figure is the median percentage change in mean penetration beyond the allowed overlap per contact. A scene needs over 200 samples in each run and a reference mean above 0.01.
+
 ## Commands
 
 The following development commands can be run at the terminal

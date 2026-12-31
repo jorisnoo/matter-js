@@ -48,6 +48,7 @@ const runExample = async (options) => {
 
             runner = example.runner;
             engine = example.engine;
+            if (options.solver) engine.solver = options.solver;
             render = example.render;
 
             for (j = 0; j < options.updates; j += 1) {
@@ -72,8 +73,14 @@ const runExample = async (options) => {
                     timeDeltaAverage = smoothExp(timeDeltaAverage, timeDelta);
                 }
 
-                let overlapTotalUpdate = 0;
-                let overlapCountUpdate = 0;
+                if (options.solver === 'stiff') {
+                    for (const body of Matter.Composite.allBodies(engine.world)) {
+                        if (!Number.isFinite(body.position.x + body.position.y + body.angle
+                            + body.velocity.x + body.velocity.y + body.angularVelocity)) {
+                            throw new Error(`Non-finite motion in body ${body.id}`);
+                        }
+                    }
+                }
 
                 const pairsList = engine.pairs.list;
                 const pairsListLength = engine.pairs.list.length;
@@ -85,15 +92,10 @@ const runExample = async (options) => {
                         const overlap = pairOverlap(pair);
 
                         if (overlap >= 0) {
-                            overlapTotalUpdate += overlap;
-                            overlapCountUpdate += 1;
+                            overlapTotal += overlap;
+                            overlapCount += 1;
                         }
                     }
-                }
-
-                if (overlapCountUpdate > 0) {
-                    overlapTotal += overlapTotalUpdate / overlapCountUpdate;
-                    overlapCount += 1;
                 }
 
                 if (!extrinsicCapture && engine.timing.timestamp >= 1000) {
@@ -110,6 +112,7 @@ const runExample = async (options) => {
             duration: timeDeltaAverage,
             memory: memoryDeltaAverage,
             overlap: overlapTotal / (overlapCount || 1),
+            overlapCount,
             extrinsic: extrinsicCapture,
             intrinsic: captureIntrinsics(engine, Matter),
             state: captureState(engine, runner, render),

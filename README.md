@@ -137,6 +137,17 @@ serializer.resolver = new Resurrect.NamespaceResolver(Matter);
 const world = serializer.resurrect(serializer.stringify(engine.world));
 ```
 
+### Collision response in the development branch
+
+The default solver is `classic`. For scenes with tall stacks, try the `stiff` solver from [the upstream proposal](https://github.com/liabru/matter-js/pull/1358). It reduces overlap at the same iteration count. Compare resting positions, friction and bouncing in your scene before switching.
+
+```js
+import { Engine } from 'matter-js';
+const engine = Engine.create({ solver: 'stiff', enableSleeping: true });
+```
+
+Choose a solver when creating the engine. The setting applies to that engine only. Both solvers wake sleeping bodies that lose their support. Both use the new rounded corners, which can change a body's area, rotational inertia and resting position.
+
 ### Performance with other tools (e.g. Webpack, Vue etc.)
 
 Bundlers and frameworks may reduce real-time performance when using their default configs, especially in development modes.

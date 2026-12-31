@@ -1,3 +1,14 @@
+## Unreleased
+
+### Added
+
+- Set `solver: 'stiff'` when creating an engine to reduce overlap in stacked bodies. The default remains `'classic'`. Check friction, bounce and final positions before switching.
+
+### Fixed
+
+- Sleeping bodies fall when their support is removed, including when a group is cleared. Moving the support within the same world leaves the stack asleep.
+- Rounded rectangles keep their straight edges level. Rounded shapes can have slightly different areas, inertia and resting positions. Shape factories now leave shared rounding options intact.
+
 ## [1.1.2] - 2027-01-01
 
 ### Fixed

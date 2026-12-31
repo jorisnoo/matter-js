@@ -1275,15 +1275,16 @@ var Vertices = class Vertices {
 				y: vertex.x - nextVertex.x
 			});
 			const diagonalRadius = Math.sqrt(2 * Math.pow(currentRadius, 2));
-			const radiusVector = Vector.mult(Common.clone(prevNormal), currentRadius);
 			const midNormal = Vector.normalise(Vector.mult(Vector.add(prevNormal, nextNormal), .5));
 			const scaledVertex = Vector.sub(vertex, Vector.mult(midNormal, diagonalRadius));
 			let precision = quality;
 			if (quality === -1) precision = Math.pow(currentRadius, .32) * 1.75;
 			precision = Common.clamp(precision, qualityMin, qualityMax);
 			if (precision % 2 === 1) precision += 1;
-			const theta = Math.acos(Vector.dot(prevNormal, nextNormal)) / precision;
-			for (let j = 0; j < precision; j++) newVertices.push(Vector.add(Vector.rotate(radiusVector, theta * j), scaledVertex));
+			precision = Math.ceil(precision);
+			const theta = Math.acos(Common.clamp(Vector.dot(prevNormal, nextNormal), -1, 1)) / precision;
+			const radiusVector = Vector.mult(prevNormal, currentRadius / Math.cos(theta / 2));
+			for (let j = 0; j < precision; j++) newVertices.push(Vector.add(Vector.rotate(radiusVector, theta * (j + .5)), scaledVertex));
 		}
 		return newVertices;
 	}
@@ -1475,6 +1476,34 @@ var Sleeping = class Sleeping {
 				body.sleepCounter += 1;
 				if (body.sleepCounter >= body.sleepThreshold / timeScale) Sleeping.set(body, true);
 			} else if (body.sleepCounter > 0) body.sleepCounter -= 1;
+		}
+	}
+	static _wakeAfterRemoval(bodies, pairs) {
+		const remaining = new Set(bodies);
+		const pending = /* @__PURE__ */ new Set();
+		for (const pair of pairs) {
+			if (pair.isSensor) continue;
+			const { parentA, parentB } = pair.collision;
+			const a = remaining.has(parentA);
+			if (a === remaining.has(parentB)) continue;
+			const neighbour = a ? parentA : parentB;
+			if (neighbour.isSleeping && !neighbour.isStatic) pending.add(neighbour);
+		}
+		if (!pending.size) return;
+		const contacts = /* @__PURE__ */ new Map();
+		const connect = (body, neighbour) => {
+			if (!contacts.has(body)) contacts.set(body, []);
+			contacts.get(body).push(neighbour);
+		};
+		for (const pair of pairs) {
+			const { parentA, parentB } = pair.collision;
+			if (pair.isSensor || parentA.isStatic || parentB.isStatic || !parentA.isSleeping || !parentB.isSleeping || !remaining.has(parentA) || !remaining.has(parentB)) continue;
+			connect(parentA, parentB);
+			connect(parentB, parentA);
+		}
+		for (const body of pending) {
+			Sleeping.set(body, false);
+			for (const neighbour of contacts.get(body) || []) pending.add(neighbour);
 		}
 	}
 	/**
@@ -2389,6 +2418,11 @@ var Body = class Body {
 * @class Bodies
 */
 var Bodies = class Bodies {
+	static _create(shape, options) {
+		const { chamfer, ...properties } = options;
+		if (chamfer) shape.vertices = Vertices.chamfer(shape.vertices, chamfer.radius, chamfer.quality, chamfer.qualityMin, chamfer.qualityMax);
+		return Body.create(Common.extend({}, shape, properties));
+	}
 	/**
 	* Creates a new rigid body model with a rectangle hull.
 	* The options parameter is an object that specifies any properties you wish to override the defaults.
@@ -2411,12 +2445,7 @@ var Bodies = class Bodies {
 			},
 			vertices: Vertices.fromPath(`L 0 0 L ${width} 0 L ${width} ${height} L 0 ${height}`)
 		};
-		if (options.chamfer) {
-			const chamfer = options.chamfer;
-			rectangle.vertices = Vertices.chamfer(rectangle.vertices, chamfer.radius, chamfer.quality, chamfer.qualityMin, chamfer.qualityMax);
-			delete options.chamfer;
-		}
-		return Body.create(Common.extend({}, rectangle, options));
+		return Bodies._create(rectangle, options);
 	}
 	/**
 	* Creates a new rigid body model with a trapezoid hull.
@@ -2451,12 +2480,7 @@ var Bodies = class Bodies {
 			},
 			vertices: Vertices.fromPath(verticesPath)
 		};
-		if (options.chamfer) {
-			const chamfer = options.chamfer;
-			trapezoid.vertices = Vertices.chamfer(trapezoid.vertices, chamfer.radius, chamfer.quality, chamfer.qualityMin, chamfer.qualityMax);
-			delete options.chamfer;
-		}
-		return Body.create(Common.extend({}, trapezoid, options));
+		return Bodies._create(trapezoid, options);
 	}
 	/**
 	* Creates a new rigid body model with a circle hull.
@@ -2513,12 +2537,7 @@ var Bodies = class Bodies {
 			},
 			vertices: Vertices.fromPath(path)
 		};
-		if (options.chamfer) {
-			const chamfer = options.chamfer;
-			polygon.vertices = Vertices.chamfer(polygon.vertices, chamfer.radius, chamfer.quality, chamfer.qualityMin, chamfer.qualityMax);
-			delete options.chamfer;
-		}
-		return Body.create(Common.extend({}, polygon, options));
+		return Bodies._create(polygon, options);
 	}
 	/**
 	* Utility to create a compound body based on set(s) of vertices.
@@ -4021,6 +4040,7 @@ var Detector = class Detector {
 */
 var Resolver = class Resolver {
 	static _restingThresh = 2;
+	static _velocityWarming = 10;
 	static _restingThreshTangent = Math.sqrt(6);
 	static _positionDampen = .9;
 	static _positionWarming = .8;
@@ -4030,18 +4050,27 @@ var Resolver = class Resolver {
 	* Prepare pairs for position solving.
 	* @method preSolvePosition
 	* @param {pair[]} pairs
+	* @param {boolean} [stiff=false]
 	*/
-	static preSolvePosition(pairs) {
+	static preSolvePosition(pairs, stiff = false) {
 		let i;
 		let pair;
 		let contactCount;
 		const pairsLength = pairs.length;
 		for (i = 0; i < pairsLength; i++) {
 			pair = pairs[i];
-			if (!pair.isActive) continue;
-			contactCount = pair.contactCount;
+			if (!pair.isActive || stiff && pair.isSensor) continue;
+			contactCount = stiff ? 1 : pair.contactCount;
 			pair.collision.parentA.totalContacts += contactCount;
 			pair.collision.parentB.totalContacts += contactCount;
+		}
+	}
+	static _updateSeparations(pairs) {
+		for (let i = 0; i < pairs.length; i++) {
+			const pair = pairs[i];
+			if (!pair.isActive || pair.isSensor) continue;
+			const { parentA, parentB, normal, depth } = pair.collision;
+			pair.separation = depth + normal.x * (parentB.positionImpulse.x - parentA.positionImpulse.x) + normal.y * (parentB.positionImpulse.y - parentA.positionImpulse.y);
 		}
 	}
 	/**
@@ -4050,8 +4079,9 @@ var Resolver = class Resolver {
 	* @param {pair[]} pairs
 	* @param {number} delta
 	* @param {number} [damping=1]
+	* @param {boolean} [stiff=false]
 	*/
-	static solvePosition(pairs, delta, damping) {
+	static solvePosition(pairs, delta, damping, stiff = false) {
 		let i;
 		let pair;
 		let collision;
@@ -4060,18 +4090,10 @@ var Resolver = class Resolver {
 		let normal;
 		let contactShare;
 		let positionImpulse;
-		const positionDampen = Resolver._positionDampen * (damping || 1);
+		const positionDampen = (stiff ? .5 : Resolver._positionDampen) * (damping || 1);
 		const slopDampen = Common.clamp(delta / Common._baseDelta, 0, 1);
 		const pairsLength = pairs.length;
-		for (i = 0; i < pairsLength; i++) {
-			pair = pairs[i];
-			if (!pair.isActive || pair.isSensor) continue;
-			collision = pair.collision;
-			bodyA = collision.parentA;
-			bodyB = collision.parentB;
-			normal = collision.normal;
-			pair.separation = collision.depth + normal.x * (bodyB.positionImpulse.x - bodyA.positionImpulse.x) + normal.y * (bodyB.positionImpulse.y - bodyA.positionImpulse.y);
-		}
+		Resolver._updateSeparations(pairs);
 		for (i = 0; i < pairsLength; i++) {
 			pair = pairs[i];
 			if (!pair.isActive || pair.isSensor) continue;
@@ -4080,7 +4102,7 @@ var Resolver = class Resolver {
 			bodyB = collision.parentB;
 			normal = collision.normal;
 			positionImpulse = pair.separation - pair.slop * slopDampen;
-			if (bodyA.isStatic || bodyB.isStatic) positionImpulse *= 2;
+			if (bodyA.isStatic || bodyB.isStatic) positionImpulse *= stiff ? 3 : 2;
 			if (!(bodyA.isStatic || bodyA.isSleeping)) {
 				contactShare = positionDampen / bodyA.totalContacts;
 				bodyA.positionImpulse.x += normal.x * positionImpulse * contactShare;
@@ -4097,8 +4119,9 @@ var Resolver = class Resolver {
 	* Apply position resolution.
 	* @method postSolvePosition
 	* @param {body[]} bodies
+	* @param {boolean} [stiff=false]
 	*/
-	static postSolvePosition(bodies) {
+	static postSolvePosition(bodies, stiff = false) {
 		const positionWarming = Resolver._positionWarming;
 		const bodiesLength = bodies.length;
 		const verticesTranslate = Vertices.translate;
@@ -4109,6 +4132,10 @@ var Resolver = class Resolver {
 			const positionImpulseX = positionImpulse.x;
 			const positionImpulseY = positionImpulse.y;
 			const velocity = body.velocity;
+			if (stiff && !body.totalContacts) {
+				positionImpulse.x = positionImpulse.y = 0;
+				continue;
+			}
 			body.totalContacts = 0;
 			if (positionImpulseX !== 0 || positionImpulseY !== 0) {
 				for (let j = 0; j < body.parts.length; j++) {
@@ -4120,7 +4147,11 @@ var Resolver = class Resolver {
 				}
 				body.positionPrev.x += positionImpulseX;
 				body.positionPrev.y += positionImpulseY;
-				if (positionImpulseX * velocity.x + positionImpulseY * velocity.y < 0) {
+				if (stiff) {
+					const warming = 1 / (1 + .012 * Math.sqrt(body.area));
+					positionImpulse.x *= warming;
+					positionImpulse.y *= warming;
+				} else if (positionImpulseX * velocity.x + positionImpulseY * velocity.y < 0) {
 					positionImpulse.x = 0;
 					positionImpulse.y = 0;
 				} else {
@@ -4134,8 +4165,9 @@ var Resolver = class Resolver {
 	* Prepare pairs for velocity solving.
 	* @method preSolveVelocity
 	* @param {pair[]} pairs
+	* @param {boolean} [stiff=false]
 	*/
-	static preSolveVelocity(pairs) {
+	static preSolveVelocity(pairs, stiff = false) {
 		const pairsLength = pairs.length;
 		let i;
 		let j;
@@ -4152,8 +4184,16 @@ var Resolver = class Resolver {
 			for (j = 0; j < contactCount; j++) {
 				const contact = contacts[j];
 				const contactVertex = contact.vertex;
-				const normalImpulse = contact.normalImpulse;
 				const tangentImpulse = contact.tangentImpulse;
+				let normalImpulse = contact.normalImpulse;
+				if (stiff && normalImpulse !== 0) {
+					const armA = (contactVertex.x - bodyA.position.x) * normal.y - (contactVertex.y - bodyA.position.y) * normal.x;
+					const armB = (contactVertex.x - bodyB.position.x) * normal.y - (contactVertex.y - bodyB.position.y) * normal.x;
+					const inverseMass = pair.inverseMass + bodyA.inverseInertia * armA * armA + bodyB.inverseInertia * armB * armB;
+					const minImpulse = -Math.max(0, pair.separation) * Resolver._velocityWarming / (contactCount * inverseMass);
+					contact.normalImpulse = Math.max(normalImpulse, minImpulse);
+					normalImpulse = Math.max(2 * contact.normalImpulse, minImpulse);
+				}
 				if (normalImpulse !== 0 || tangentImpulse !== 0) {
 					const impulseX = normal.x * normalImpulse + tangent.x * tangentImpulse;
 					const impulseY = normal.y * normalImpulse + tangent.y * tangentImpulse;
@@ -4176,11 +4216,12 @@ var Resolver = class Resolver {
 	* @method solveVelocity
 	* @param {pair[]} pairs
 	* @param {number} delta
+	* @param {boolean} [stiff=false]
 	*/
-	static solveVelocity(pairs, delta) {
+	static solveVelocity(pairs, delta, stiff = false) {
 		const timeScale = delta / Common._baseDelta;
 		const timeScaleCubed = timeScale * timeScale * timeScale;
-		const restingThresh = -Resolver._restingThresh * timeScale;
+		const restingThresh = stiff ? 0 : -Resolver._restingThresh * timeScale;
 		const restingThreshTangent = Resolver._restingThreshTangent;
 		const frictionNormalMultiplier = Resolver._frictionNormalMultiplier * timeScale;
 		const frictionMaxStatic = Resolver._frictionMaxStatic;
@@ -4243,12 +4284,13 @@ var Resolver = class Resolver {
 				const share = contactShare / (inverseMassTotal + bodyA.inverseInertia * oAcN * oAcN + bodyB.inverseInertia * oBcN * oBcN);
 				let normalImpulse = (1 + pair.restitution) * normalVelocity * share;
 				tangentImpulse *= share;
-				if (normalVelocity < restingThresh) contact.normalImpulse = 0;
+				if (normalVelocity < restingThresh && (!stiff || pair.restitution > 0)) contact.normalImpulse = 0;
 				else {
 					const contactNormalImpulse = contact.normalImpulse;
 					contact.normalImpulse += normalImpulse;
 					if (contact.normalImpulse > 0) contact.normalImpulse = 0;
 					normalImpulse = contact.normalImpulse - contactNormalImpulse;
+					if (stiff) normalImpulse *= 1.5;
 				}
 				if (tangentVelocity < -restingThreshTangent || tangentVelocity > restingThreshTangent) contact.tangentImpulse = 0;
 				else {
@@ -4400,6 +4442,7 @@ var Engine = class Engine {
 	constructor(options) {
 		options = options || {};
 		Object.assign(this, Common.extend({
+			solver: "classic",
 			positionIterations: 6,
 			velocityIterations: 4,
 			constraintIterations: 2,
@@ -4473,6 +4516,7 @@ var Engine = class Engine {
 		if (world.isModified) {
 			Detector.setBodies(detector, allBodies);
 			Composite.setModified(world, false, false, true);
+			if (engine.enableSleeping && pairs.list.length) Sleeping._wakeAfterRemoval(allBodies, pairs.list);
 		}
 		if (engine.enableSleeping) Sleeping.update(allBodies, delta);
 		Engine._bodiesApplyGravity(allBodies, engine.gravity);
@@ -4489,15 +4533,17 @@ var Engine = class Engine {
 			timestamp: timing.timestamp,
 			delta
 		});
-		const positionDamping = Common.clamp(20 / engine.positionIterations, 0, 1);
-		Resolver.preSolvePosition(pairs.list);
-		for (i = 0; i < engine.positionIterations; i++) Resolver.solvePosition(pairs.list, delta, positionDamping);
-		Resolver.postSolvePosition(allBodies);
+		const stiff = engine.solver === "stiff";
+		const positionDamping = Common.clamp((stiff ? 6 : 20) / engine.positionIterations, 0, 1);
+		Resolver.preSolvePosition(pairs.list, stiff);
+		for (i = 0; i < engine.positionIterations; i++) Resolver.solvePosition(pairs.list, delta, positionDamping, stiff);
+		if (stiff) Resolver._updateSeparations(pairs.list);
+		Resolver.postSolvePosition(allBodies, stiff);
 		Constraint.preSolveAll(allBodies);
 		for (i = 0; i < engine.constraintIterations; i++) Constraint.solveAll(allConstraints, delta);
 		Constraint.postSolveAll(allBodies);
-		Resolver.preSolveVelocity(pairs.list);
-		for (i = 0; i < engine.velocityIterations; i++) Resolver.solveVelocity(pairs.list, delta);
+		Resolver.preSolveVelocity(pairs.list, stiff);
+		for (i = 0; i < engine.velocityIterations; i++) Resolver.solveVelocity(pairs.list, delta, stiff);
 		Engine._bodiesUpdateVelocities(allBodies);
 		if (pairs.collisionActive.length > 0) Events.trigger(engine, "collisionActive", {
 			pairs: pairs.collisionActive,

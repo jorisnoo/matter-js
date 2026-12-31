@@ -41,6 +41,7 @@ const engine: Engine = Engine.create();
 const broadphase: Detector = engine.broadphase;
 const metrics: Record<string, unknown> = engine.metrics;
 const engineWithOptions: Engine = Engine.create({
+    solver: 'stiff',
     positionIterations: 10,
     velocityIterations: 8,
     constraintIterations: 4,

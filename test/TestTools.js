@@ -15,7 +15,8 @@ const comparisonReport = (capturesDev, capturesBuild, devSize, buildSize, buildV
     const {
         durationChange,
         memoryChange,
-        overlapChange
+        overlapChange,
+        overlapSamples
     } = captureBenchmark(capturesDev, capturesBuild);
 
     const filesizeChange = (devSize / buildSize) - 1;
@@ -52,14 +53,14 @@ const comparisonReport = (capturesDev, capturesBuild, devSize, buildSize, buildV
 
     const report = (breakEvery, format) => [
         [`Output sample comparison estimates of ${similarityEntries.length} examples`,
-         `against upstream release ${format('matter-js@' + buildVersion, colors.Yellow)}:`
+         `against adjusted upstream ${format('matter-js@' + buildVersion, colors.Yellow)}:`
         ].join(' '),
 
         `\n\n${format(`Similarity`, colors.White)}  `,
         `${format(formatPercent(similarityAveragePerUpdate, false, true), formatColor(similarityAveragePerUpdate === 1))}% `,
 
-        ` ${format('Overlap', colors.White)}`,
-        ` ${format(formatPercent(overlapChange), formatColor(overlapChange <= 0))}%`,
+        ` ${format('Median overlap (' + overlapSamples + ' scenes)', colors.White)}`,
+        overlapChange === null ? ' n/a' : ` ${format(formatPercent(overlapChange), formatColor(overlapChange <= 0))}%`,
 
         ` ${format('Filesize', colors.White)}`,
         `${format(formatPercent(filesizeChange), formatColor(filesizeChange <= 0))}%`,
@@ -128,24 +129,10 @@ const noiseThreshold = (val, threshold) => {
     return sign * Math.max(0, magnitude - threshold) / (1 - threshold);
 };
 
-const median = (values, lower, upper) => {
-    const valuesSorted = values.slice(0).sort();
-
-    return mean(valuesSorted.slice(
-        Math.floor(valuesSorted.length * lower),
-        Math.floor(valuesSorted.length * upper)
-    ));
-};
-
-const mean = (values) => {
-    const valuesLength = values.length;
-    let result = 0;
-
-    for (let i = 0; i < valuesLength; i += 1) {
-        result += values[i];
-    }
-
-    return (result / valuesLength) || 0;
+const median = values => {
+    const sorted = values.slice().sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
 
 const smoothExp = (last, current) => {
@@ -203,19 +190,21 @@ const captureBenchmark = (capturesDev, capturesBuild) => {
         memoryDev += capturesDev[name].memory;
         memoryBuild += capturesBuild[name].memory;
 
-        if (capturesBuild[name].overlap > 0.1 && capturesDev[name].overlap > 0.1){
-            overlapChanges.push(capturesDev[name].overlap / capturesBuild[name].overlap);
+        const reference = capturesBuild[name], current = capturesDev[name];
+        if (reference.overlapCount > 200 && current.overlapCount > 200 && reference.overlap > 0.01) {
+            overlapChanges.push((current.overlap - reference.overlap) / reference.overlap);
         }
     }
 
     const durationChange = 1 - noiseThreshold(durationDev / durationBuild, 0.02);
     const memoryChange = noiseThreshold(memoryDev / memoryBuild, 0.02) - 1;
-    const overlapChange = noiseThreshold(median(overlapChanges, 0.45, 0.55), 0.001) - 1;
+    const overlapChange = overlapChanges.length ? median(overlapChanges) : null;
 
     return {
         durationChange,
         memoryChange,
-        overlapChange
+        overlapChange,
+        overlapSamples: overlapChanges.length
     };
 };
 
@@ -399,6 +388,6 @@ const toMatchIntrinsics = {
 };
 
 export {
-    requireUncached, importUncached, comparisonReport, logReport, getArg, smoothExp,
+    requireUncached, importUncached, captureBenchmark, comparisonReport, logReport, getArg, smoothExp,
     serialize, toMatchExtrinsics, toMatchIntrinsics
 };
