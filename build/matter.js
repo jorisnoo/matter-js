@@ -1811,7 +1811,6 @@ var Body = class Body {
 		options = options || {};
 		const isStatic = body.isStatic;
 		body.isStatic = false;
-		for (const part of body.parts || []) if (part.isStatic) Body.setStatic(part, false);
 		Body.set(body, {
 			bounds: body.bounds || Bounds.create(body.vertices),
 			positionPrev: body.positionPrev || Vector.clone(body.position),
@@ -2035,14 +2034,20 @@ var Body = class Body {
 		body.parts.length = 0;
 		body.parts.push(body);
 		body.parent = body;
+		const isStatic = body.isStatic;
+		if (isStatic) Body.setStatic(body, false);
 		for (i = 0; i < parts.length; i++) {
 			const part = parts[i];
 			if (part !== body) {
+				if (part.isStatic) Body.setStatic(part, false);
 				part.parent = body;
 				body.parts.push(part);
 			}
 		}
-		if (body.parts.length === 1) return;
+		if (body.parts.length === 1) {
+			if (isStatic) Body.setStatic(body, true);
+			return;
+		}
 		autoHull = autoHull ?? true;
 		if (autoHull) {
 			let vertices = [];
@@ -2063,6 +2068,7 @@ var Body = class Body {
 		Body.setMass(body, total.mass);
 		Body.setInertia(body, total.inertia);
 		Body.setPosition(body, total.centre);
+		if (isStatic) Body.setStatic(body, true);
 	}
 	/**
 	* Set the centre of mass of the body.
@@ -4707,7 +4713,6 @@ var Engine = class Engine {
 */
 var _releaseListeners = /* @__PURE__ */ new WeakMap();
 var activeTouch = (mouse, touches) => {
-	if (mouse.button === -1) return touches[0];
 	for (const touch of touches) if ((touch.identifier ?? 0) === mouse._touchId) return touch;
 };
 var Mouse = class Mouse {
@@ -4755,7 +4760,7 @@ var Mouse = class Mouse {
 		this.mousemove = function(event) {
 			const touches = event.changedTouches;
 			const touch = touches && activeTouch(mouse, touches);
-			if (touches ? !touch : mouse._touchId !== null) return;
+			if (touches ? !touch : mouse.button !== -1 && mouse._touchId !== null) return;
 			if (touch) {
 				mouse.button = 0;
 				mouse._touchId = touch.identifier ?? 0;
@@ -4799,6 +4804,10 @@ var Mouse = class Mouse {
 			const touch = touches && activeTouch(mouse, touches);
 			if (touches) {
 				if (mouse._touchId === null || touches.length && !touch) return;
+				if (mouse.button === -1) {
+					mouse._touchId = null;
+					return;
+				}
 			} else if (mouse._touchId !== null || mouse.button !== -1 && event.button !== mouse.button) return;
 			if (touches && event.cancelable !== false) event.preventDefault();
 			mouse.button = -1;
@@ -4881,7 +4890,9 @@ var Mouse = class Mouse {
 			else if (mouse._touchId === null && event.button === mouse.button) mouse.mouseup(event);
 		};
 		const blur = function() {
+			const touchId = mouse._touchId;
 			Mouse._unwatchRelease(mouse);
+			mouse._touchId = touchId;
 			mouse.button = -1;
 		};
 		target.addEventListener("mouseup", mouseup, { passive: true });

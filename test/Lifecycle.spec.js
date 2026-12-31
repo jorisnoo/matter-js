@@ -87,6 +87,21 @@ test('a frozen body can be resized before it is released', () => {
     expect(body.inertia).toBeCloseTo(expected.inertia);
 });
 
+test.each([true, false])('replacing parts preserves a parent with isStatic = %s', isStatic => {
+    const body = Bodies.rectangle(400, 300, 10, 10, { isStatic });
+    const parts = [420, 460].map(x => Bodies.rectangle(x, 300, 40, 40, { isStatic: x === 420 }));
+    Body.setParts(body, parts);
+    expect(body.parts.every(part => part.isStatic === isStatic)).toBe(true);
+    if (isStatic) {
+        expect(body.mass).toBe(Infinity);
+        expect(body.inverseMass).toBe(0);
+        Body.setStatic(body, false);
+    }
+    expect(body.mass).toBeCloseTo(3.2);
+    expect(body.position).toEqual({ x: 440, y: 300 });
+    expect(body.inertia).toBeCloseTo(2 * parts[0].inertia + 3.2 * 20 ** 2);
+});
+
 test('replacing parts away from the origin keeps collisions at the parts', () => {
     const body = Bodies.rectangle(400, 300, 10, 10);
     const parts = [400, 450].map(x => Bodies.rectangle(x, 300, 50, 50));

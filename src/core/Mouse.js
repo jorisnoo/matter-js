@@ -11,7 +11,6 @@ const _releaseListeners = new WeakMap();
 
 // A mouse represents one pointer. Events can include other fingers in any order.
 const activeTouch = (mouse, touches) => {
-    if (mouse.button === -1) return touches[0];
     for (const touch of touches) {
         if ((touch.identifier ?? 0) === mouse._touchId) return touch;
     }
@@ -51,7 +50,7 @@ class Mouse {
         this.mousemove = function(event) {
             const touches = event.changedTouches;
             const touch = touches && activeTouch(mouse, touches);
-            if (touches ? !touch : mouse._touchId !== null) return;
+            if (touches ? !touch : mouse.button !== -1 && mouse._touchId !== null) return;
 
             if (touch) {
                 mouse.button = 0;
@@ -103,6 +102,11 @@ class Mouse {
             const touch = touches && activeTouch(mouse, touches);
             if (touches) {
                 if (mouse._touchId === null || (touches.length && !touch)) return;
+                if (mouse.button === -1) {
+                    // The touch ended while the window was unfocused.
+                    mouse._touchId = null;
+                    return;
+                }
             } else if (mouse._touchId !== null || (mouse.button !== -1 && event.button !== mouse.button)) {
                 return;
             }
@@ -217,7 +221,10 @@ class Mouse {
         };
 
         const blur = function() {
+            // Only the original finger may resume a drag after focus returns.
+            const touchId = mouse._touchId;
             Mouse._unwatchRelease(mouse);
+            mouse._touchId = touchId;
             mouse.button = -1;
         };
 
